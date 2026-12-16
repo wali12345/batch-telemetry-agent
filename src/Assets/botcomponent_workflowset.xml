@@ -1,0 +1,41 @@
+<botcomponent_workflowset>
+  <botcomponent_workflow botcomponentid.schemaname="cr803_batchTelemetryAgent.topic.BatchExceptionspast1day" workflowid.workflowid="e34e39c7-0a83-f011-b4cc-000d3a1306f9">
+    <iscustomizable>1</iscustomizable>
+  </botcomponent_workflow>
+  <botcomponent_workflow botcomponentid.schemaname="cr803_batchTelemetryAgent.topic.BatchJobAnalysisAutomationPrompt" workflowid.workflowid="e34e39c7-0a83-f011-b4cc-000d3a1306f9">
+    <iscustomizable>1</iscustomizable>
+  </botcomponent_workflow>
+  <botcomponent_workflow botcomponentid.schemaname="cr803_batchTelemetryAgent.topic.BatchJobPrediction" workflowid.workflowid="e34e39c7-0a83-f011-b4cc-000d3a1306f9">
+    <iscustomizable>1</iscustomizable>
+  </botcomponent_workflow>
+  <botcomponent_workflow botcomponentid.schemaname="cr803_batchTelemetryAgent.topic.Batchexecutionhistory" workflowid.workflowid="e34e39c7-0a83-f011-b4cc-000d3a1306f9">
+    <iscustomizable>1</iscustomizable>
+  </botcomponent_workflow>
+  <botcomponent_workflow botcomponentid.schemaname="cr803_batchTelemetryAgent.topic.BatchexecutionhistoryforaBatchId" workflowid.workflowid="e34e39c7-0a83-f011-b4cc-000d3a1306f9">
+    <iscustomizable>1</iscustomizable>
+  </botcomponent_workflow>
+  <botcomponent_workflow botcomponentid.schemaname="cr803_batchTelemetryAgent.topic.Batchjoberrors" workflowid.workflowid="e34e39c7-0a83-f011-b4cc-000d3a1306f9">
+    <iscustomizable>1</iscustomizable>
+  </botcomponent_workflow>
+  <botcomponent_workflow botcomponentid.schemaname="cr803_batchTelemetryAgent.topic.Batchservertasksexecutionspread" workflowid.workflowid="e34e39c7-0a83-f011-b4cc-000d3a1306f9">
+    <iscustomizable>1</iscustomizable>
+  </botcomponent_workflow>
+  <botcomponent_workflow botcomponentid.schemaname="cr803_batchTelemetryAgent.topic.CustomTelemetryQuery" workflowid.workflowid="e34e39c7-0a83-f011-b4cc-000d3a1306f9">
+    <iscustomizable>1</iscustomizable>
+  </botcomponent_workflow>
+  <botcomponent_workflow botcomponentid.schemaname="cr803_batchTelemetryAgent.topic.PriorityDistribution" workflowid.workflowid="e34e39c7-0a83-f011-b4cc-000d3a1306f9">
+    <iscustomizable>1</iscustomizable>
+  </botcomponent_workflow>
+  <botcomponent_workflow botcomponentid.schemaname="cr803_batchTelemetryAgent.topic.TelemetryHealthCheck" workflowid.workflowid="e34e39c7-0a83-f011-b4cc-000d3a1306f9">
+    <iscustomizable>1</iscustomizable>
+  </botcomponent_workflow>
+  <botcomponent_workflow botcomponentid.schemaname="cr803_batchTelemetryAgent.topic.Threadsavailability" workflowid.workflowid="e34e39c7-0a83-f011-b4cc-000d3a1306f9">
+    <iscustomizable>1</iscustomizable>
+  </botcomponent_workflow>
+  <botcomponent_workflow botcomponentid.schemaname="cr803_batchTelemetryAgent.topic.ThrottlingCPUandRAMinformation" workflowid.workflowid="e34e39c7-0a83-f011-b4cc-000d3a1306f9">
+    <iscustomizable>1</iscustomizable>
+  </botcomponent_workflow>
+  <botcomponent_workflow botcomponentid.schemaname="cr803_batchTelemetryAgent.topic.ViewErrorsbyLegalEntity" workflowid.workflowid="e34e39c7-0a83-f011-b4cc-000d3a1306f9">
+    <iscustomizable>1</iscustomizable>
+  </botcomponent_workflow>
+</botcomponent_workflowset>

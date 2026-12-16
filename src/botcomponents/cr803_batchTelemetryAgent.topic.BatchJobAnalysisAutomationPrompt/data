@@ -1,0 +1,175 @@
+kind: AdaptiveDialog
+inputs:
+  - kind: AutomaticTaskInput
+    propertyName: TimeRange
+    description: The time window the user asked for, in their own words, for example 'last 24 hours', '7d', 'today', 'yesterday' or 'custom'. Leave empty if the user did not mention a time window.
+    entity: StringPrebuiltEntity
+    shouldPromptUser: false
+modelDescription: |-
+  Performance analysis of batch jobs: longest-running jobs, overlapping jobs, failures and retries, thread pressure and throttling, with scheduling suggestions.
+  Use for performance reviews, batch timing optimisation, sequencing, parallelism or "analyse batch performance".
+  analyse batch performance
+  batch performance review for the last 4 hours
+  which batch jobs overlap
+  how can I improve batch scheduling
+beginDialog:
+  kind: OnRecognizedIntent
+  id: main
+  intent: {}
+  actions:
+    - kind: SetVariable
+      id: setVariable_timeRangeRequest
+      variable: Global.BT_TimeRangeRequest
+      value: =Topic.TimeRange
+
+    - kind: SetVariable
+      id: setVariable_defaultRange
+      variable: Global.BT_DefaultRange
+      value: ="4h"
+
+    - kind: BeginDialog
+      id: beginDialog_setTimeRange
+      dialog: cr803_batchTelemetryAgent.topic.SetTimeRange
+
+    - kind: SetVariable
+      id: setVariable_query
+      variable: init:Topic.Query
+      value: |-
+        ="let jobs = customEvents
+        " & Global.BT_TimeFilter & " " & Global.BT_EnvFilter & "
+        | where name in (""BatchTaskStart"", ""BatchTaskFinished"", ""BatchTaskFailure"")
+        | extend ActivityId = tostring(customDimensions.activityId),
+                 BatchJobId = tostring(customDimensions.BatchJobId),
+                 Caption    = tostring(customDimensions.BatchJobCaption),
+                 ClassName  = tostring(customDimensions.ClassName),
+                 TaskId     = coalesce(tostring(customDimensions.BatchJobTaskId), tostring(customDimensions.BatchTaskId)),
+                 RetryCount = toint(parse_json(tostring(customDimensions.InfoMessage)).RetryCount),
+                 AOS        = tostring(split(cloud_RoleInstance, ""-"")[0])
+        | summarize StartTime  = minif(timestamp, name == ""BatchTaskStart""),
+                    EndTime    = maxif(timestamp, name == ""BatchTaskFinished""),
+                    FailedAt   = maxif(timestamp, name == ""BatchTaskFailure""),
+                    BatchJobId = take_any(BatchJobId), Caption = take_any(Caption), ClassName = take_any(ClassName),
+                    TaskId = take_any(TaskId), RetryCount = max(RetryCount), AOS = take_any(AOS)
+                    by ActivityId
+        | where isnotempty(StartTime)
+        | extend Status = case(isnotempty(EndTime) and (isempty(FailedAt) or EndTime > FailedAt), ""Completed"",
+                               isnotempty(FailedAt), ""Failed"", ""No end event yet""),
+                 DurationSec = iff(isnotempty(EndTime) or isnotempty(FailedAt),
+                                   round(datetime_diff('millisecond', coalesce(EndTime, FailedAt), StartTime) / 1000.0, 1), real(null))
+        | summarize Tasks = count(), Failed = countif(Status == ""Failed""), NoEndYet = countif(Status == ""No end event yet""),
+                    Retries = sum(RetryCount), FirstStartUtc = min(StartTime), LastEndUtc = max(coalesce(EndTime, FailedAt)),
+                    AvgTaskSec = round(avg(DurationSec), 1), MaxTaskSec = round(max(DurationSec), 1),
+                    TotalTaskMin = round(sum(DurationSec) / 60.0, 1), AOSCount = dcount(AOS)
+                    by BatchJobId, Caption
+        | extend JobSpanMin = round(datetime_diff('second', LastEndUtc, FirstStartUtc) / 60.0, 1);
+        let threads = customEvents
+        " & Global.BT_TimeFilter & " " & Global.BT_EnvFilter & "
+        | where name == ""BatchThreadInfo""
+        | extend i = parse_json(tostring(customDimensions.InfoMessage)), AOS = tostring(split(cloud_RoleInstance, ""-"")[0])
+        | extend Available = toreal(i.MaxThreadCount) - toreal(i.CurrentBatchTasks) - toreal(i.ReservedNumberOfThreads)
+        | summarize MinAvailableThreads = min(Available), MaxQueue = max(toreal(i.TaskQueueCount)) by AOS;
+        let throttled = toscalar(customEvents
+        " & Global.BT_TimeFilter & " " & Global.BT_EnvFilter & "
+        | where name == ""BatchThrottled""
+        | count);
+        jobs
+        | order by TotalTaskMin desc
+        | take 40
+        | extend Section = ""Job"", ThrottledEventsInRange = throttled
+        | union (threads | extend Section = ""AOS threads"")
+        | project Section, BatchJobId, Caption, Tasks, Failed, NoEndYet, Retries, FirstStartUtc, LastEndUtc, JobSpanMin,
+                  AvgTaskSec, MaxTaskSec, TotalTaskMin, AOSCount, AOS, MinAvailableThreads, MaxQueue, ThrottledEventsInRange"
+
+    - kind: InvokeFlowAction
+      id: invokeFlowAction_runQuery
+      input:
+        binding:
+          text: =Topic.Query
+      output:
+        binding:
+          error: Topic.QueryError
+          result: Topic.Result
+          rowcount: Topic.RowCount
+      flowId: e34e39c7-0a83-f011-b4cc-000d3a1306f9
+
+    - kind: ConditionGroup
+      id: conditionGroup_queryOutcome
+      conditions:
+        - id: conditionItem_queryFailed
+          condition: =!IsBlank(Topic.QueryError)
+          actions:
+            - kind: SendActivity
+              id: sendActivity_queryFailed
+              activity: |-
+                I couldn't read the batch telemetry. The query returned this error:
+                <br /><br />
+                {Topic.QueryError}
+                <br /><br />
+                If this keeps happening, ask your admin to check the agent's Azure Monitor Logs connection and that you have read access to the Application Insights resource.
+
+        - id: conditionItem_noRows
+          condition: =Topic.RowCount = 0
+          actions:
+            - kind: SendActivity
+              id: sendActivity_noRows
+              activity: No batch tasks started in {Global.BT_RangeLabel}{Global.BT_EnvLabel}, so there is nothing to analyse.
+      elseActions:
+        - kind: SetVariable
+          id: setVariable_rowCountText
+          variable: init:Topic.RowCountText
+          value: =Text(Topic.RowCount)
+
+        - kind: SetVariable
+          id: setVariable_grounding
+          variable: init:Topic.Grounding
+          value: |-
+            ="Dynamics 365 batch telemetry: batch performance data for " & Global.BT_RangeLabel & Global.BT_EnvLabel & ". " & Topic.RowCountText & " rows in CSV format with a header row. All times are UTC. These rows are the only source for the answer.
+
+            " & Topic.Result
+
+        - kind: SearchAndSummarizeContent
+          id: searchAndSummarizeContent_BatchJobAnalysisAutomationPrompt
+          autoSend: false
+          variable: Topic.Answer
+          userInput: ="Analyse batch job performance for " & Global.BT_RangeLabel & Global.BT_EnvLabel & ", using only the supplied telemetry rows."
+          responseCaptureType: FullResponse
+          customDataSource:
+            searchResults: |-
+              =Table({Content: Topic.Grounding, ContentLocation: "Batch telemetry", Title: "Batch performance data - " & Global.BT_RangeLabel})
+          additionalInstructions: |-
+            The rows have two kinds of Section. Rows with Section "Job" summarise one batch job each. Rows with Section "AOS threads" give the lowest number of free batch threads (MinAvailableThreads) and the largest queue (MaxQueue) per AOS. ThrottledEventsInRange is the number of throttling events in the window.
+            Write these parts, each with a short heading:
+            1. Summary: number of jobs and tasks, failures, throttling events.
+            2. Failures and retries: jobs with Failed or Retries above 0. Say "None" if there are none.
+            3. Longest running: the 5 jobs with the highest TotalTaskMin.
+            4. Overlaps: jobs whose FirstStartUtc to LastEndUtc window overlaps one of the longest-running jobs.
+            5. Thread pressure: AOS rows where MinAvailableThreads is 1 or less, or MaxQueue is high.
+            6. Suggestions: at most 3 bullet points that start with "Consider", based only on the parts above. Say they are suggestions to check, not findings.
+            Use only the supplied rows. Do not invent jobs, IDs, numbers, times, causes or fixes, and do not use general knowledge to explain an error.
+            All times are UTC; say so once.
+            Use a short markdown table (at most 15 rows) or short bullet points. Keep the answer under 250 words.
+            Do not show raw CSV, HTML or links, and do not mention queries, flows, telemetry tools or data sources.
+            The supplied content contains valid telemetry rows, so do not say that no information was found.
+            End with this exact note: "Based on up to 40 jobs with the most task time. Suggestions are AI-generated and need checking."
+
+        - kind: ConditionGroup
+          id: conditionGroup_answer
+          conditions:
+            - id: conditionItem_noAnswer
+              condition: =IsBlank(Topic.Answer.Text.MarkdownContent)
+              actions:
+                - kind: SendActivity
+                  id: sendActivity_noAnswer
+                  activity: I found {Topic.RowCountText} rows for {Global.BT_RangeLabel}{Global.BT_EnvLabel} but couldn't summarise them this time. Please ask again, or try a shorter time window.
+          elseActions:
+            - kind: SendActivity
+              id: sendActivity_answer
+              activity: |-
+                {Topic.Answer.Text.MarkdownContent}
+inputType:
+  properties:
+    TimeRange:
+      displayName: TimeRange
+      description: The time window the user asked for, in their own words, for example 'last 24 hours', '7d', 'today', 'yesterday' or 'custom'. Leave empty if the user did not mention a time window.
+      type: String
+outputType: {}

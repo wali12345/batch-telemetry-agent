@@ -1,0 +1,9 @@
+<botcomponent schemaname="cr803_batchTelemetryAgent.BotSettingsComponent.ContentModeration">
+  <componenttype>18</componenttype>
+  <iscustomizable>0</iscustomizable>
+  <parentbotid>
+    <schemaname>cr803_batchTelemetryAgent</schemaname>
+  </parentbotid>
+  <statecode>0</statecode>
+  <statuscode>1</statuscode>
+</botcomponent>

@@ -1,0 +1,222 @@
+{
+  "properties": {
+    "connectionReferences": {
+      "shared_azuremonitorlogs": {
+        "api": {
+          "name": "shared_azuremonitorlogs"
+        },
+        "connection": {
+          "connectionReferenceLogicalName": "new_sharedazuremonitorlogs_batchtelemetry"
+        },
+        "runtimeSource": "embedded"
+      },
+      "shared_commondataserviceforapps-1": {
+        "api": {
+          "name": "shared_commondataserviceforapps"
+        },
+        "connection": {
+          "connectionReferenceLogicalName": "new_sharedcommondataserviceforapps_7b1bc"
+        },
+        "runtimeSource": "embedded"
+      },
+      "shared_office365-1": {
+        "api": {
+          "name": "shared_office365"
+        },
+        "connection": {
+          "connectionReferenceLogicalName": "new_sharedoffice365_68487"
+        },
+        "runtimeSource": "embedded"
+      }
+    },
+    "definition": {
+      "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+      "contentVersion": "1.0.0.0",
+      "parameters": {
+        "$authentication": {
+          "defaultValue": {},
+          "type": "SecureObject"
+        },
+        "$connections": {
+          "defaultValue": {},
+          "type": "Object"
+        },
+        "Batch telemetry - Azure subscription ID (new_BatchTelemetrySubscriptionId)": {
+          "defaultValue": "",
+          "type": "String",
+          "metadata": {
+            "schemaName": "new_BatchTelemetrySubscriptionId",
+            "description": "ID (GUID) of the Azure subscription that contains the Application Insights resource receiving Dynamics 365 finance and operations telemetry."
+          }
+        },
+        "Batch telemetry - Resource group (new_BatchTelemetryResourceGroup)": {
+          "defaultValue": "",
+          "type": "String",
+          "metadata": {
+            "schemaName": "new_BatchTelemetryResourceGroup",
+            "description": "Name of the resource group that contains the Application Insights resource."
+          }
+        },
+        "Batch telemetry - Application Insights name (new_BatchTelemetryAppInsightsName)": {
+          "defaultValue": "",
+          "type": "String",
+          "metadata": {
+            "schemaName": "new_BatchTelemetryAppInsightsName",
+            "description": "Name of the Application Insights resource that receives Dynamics 365 finance and operations telemetry."
+          }
+        },
+        "Batch telemetry - Digest environment ID (new_BatchTelemetryEnvironmentId)": {
+          "defaultValue": "",
+          "type": "String",
+          "metadata": {
+            "schemaName": "new_BatchTelemetryEnvironmentId",
+            "description": "Optional. Dynamics 365 environment ID to include in the scheduled digest email. Leave empty to include every environment that sends telemetry to the Application Insights resource."
+          }
+        },
+        "Batch digest recipients (new_EmaillistforBatchanalysis)": {
+          "defaultValue": "",
+          "type": "String",
+          "metadata": {
+            "schemaName": "new_EmaillistforBatchanalysis",
+            "description": "Semicolon-separated email addresses that receive the scheduled batch performance digest. Leave empty and the digest sends nothing."
+          }
+        }
+      },
+      "triggers": {
+        "Recurrence": {
+          "type": "Recurrence",
+          "recurrence": {
+            "frequency": "Hour",
+            "interval": 4
+          }
+        }
+      },
+      "actions": {
+        "Compose_environment_filter": {
+          "type": "Compose",
+          "inputs": "@if(empty(trim(coalesce(parameters('Batch telemetry - Digest environment ID (new_BatchTelemetryEnvironmentId)'), ''))), '', concat('| where tostring(customDimensions.environmentId) =~ \"', replace(replace(trim(parameters('Batch telemetry - Digest environment ID (new_BatchTelemetryEnvironmentId)')), '\"', ''), '\\', ''), '\"'))",
+          "runAfter": {}
+        },
+        "Run_digest_query": {
+          "type": "OpenApiConnection",
+          "inputs": {
+            "parameters": {
+              "subscriptions": "@parameters('Batch telemetry - Azure subscription ID (new_BatchTelemetrySubscriptionId)')",
+              "resourcegroups": "@parameters('Batch telemetry - Resource group (new_BatchTelemetryResourceGroup)')",
+              "resourcetype": "Application Insights",
+              "resourcename": "@parameters('Batch telemetry - Application Insights name (new_BatchTelemetryAppInsightsName)')",
+              "query": "customEvents\n| where timestamp between (ago(4h) .. now()) @{outputs('Compose_environment_filter')}\n| where name in (\"BatchTaskStart\", \"BatchTaskFinished\", \"BatchTaskFailure\")\n| extend ActivityId = tostring(customDimensions.activityId),\n         BatchJobId = tostring(customDimensions.BatchJobId),\n         Caption    = tostring(customDimensions.BatchJobCaption),\n         ClassName  = tostring(customDimensions.ClassName),\n         TaskId     = coalesce(tostring(customDimensions.BatchJobTaskId), tostring(customDimensions.BatchTaskId)),\n         RetryCount = toint(parse_json(tostring(customDimensions.InfoMessage)).RetryCount),\n         AOS        = tostring(split(cloud_RoleInstance, \"-\")[0])\n| summarize StartTime  = minif(timestamp, name == \"BatchTaskStart\"),\n            EndTime    = maxif(timestamp, name == \"BatchTaskFinished\"),\n            FailedAt   = maxif(timestamp, name == \"BatchTaskFailure\"),\n            BatchJobId = take_any(BatchJobId), Caption = take_any(Caption), ClassName = take_any(ClassName),\n            TaskId = take_any(TaskId), RetryCount = max(RetryCount), AOS = take_any(AOS)\n            by ActivityId\n| where isnotempty(StartTime)\n| extend Status = case(isnotempty(EndTime) and (isempty(FailedAt) or EndTime > FailedAt), \"Completed\",\n                       isnotempty(FailedAt), \"Failed\", \"No end event yet\"),\n         DurationSec = iff(isnotempty(EndTime) or isnotempty(FailedAt),\n                           round(datetime_diff('millisecond', coalesce(EndTime, FailedAt), StartTime) / 1000.0, 1), real(null))\n| summarize Tasks = count(), Completed = countif(Status == \"Completed\"), Failed = countif(Status == \"Failed\"),\n            NoEndYet = countif(Status == \"No end event yet\"), Retries = sum(RetryCount),\n            FirstStartUtc = min(StartTime), LastEndUtc = max(coalesce(EndTime, FailedAt)),\n            AvgTaskSec = round(avg(DurationSec), 1), MaxTaskSec = round(max(DurationSec), 1),\n            TotalTaskMin = round(sum(DurationSec) / 60.0, 1)\n            by BatchJobId, Caption\n| extend JobSpanMin = round(datetime_diff('second', LastEndUtc, FirstStartUtc) / 60.0, 1)\n| project BatchJobId, Caption, Tasks, Completed, Failed, NoEndYet, Retries, FirstStartUtc, LastEndUtc,\n          AvgTaskSec, MaxTaskSec, TotalTaskMin, JobSpanMin\n| order by TotalTaskMin desc\n| take 200",
+              "timerange": "current"
+            },
+            "host": {
+              "apiId": "/providers/Microsoft.PowerApps/apis/shared_azuremonitorlogs",
+              "operationId": "QueryData",
+              "connectionName": "shared_azuremonitorlogs"
+            }
+          },
+          "runAfter": {
+            "Compose_environment_filter": [
+              "Succeeded"
+            ]
+          }
+        },
+        "Check_rows_and_recipients": {
+          "type": "If",
+          "expression": {
+            "and": [
+              {
+                "greater": [
+                  "@length(coalesce(outputs('Run_digest_query')?['body']?['value'], json('[]')))",
+                  0
+                ]
+              },
+              {
+                "not": {
+                  "equals": [
+                    "@trim(coalesce(parameters('Batch digest recipients (new_EmaillistforBatchanalysis)'), ''))",
+                    ""
+                  ]
+                }
+              }
+            ]
+          },
+          "actions": {
+            "Create_CSV_table": {
+              "type": "Table",
+              "inputs": {
+                "from": "@coalesce(outputs('Run_digest_query')?['body']?['value'], json('[]'))",
+                "format": "CSV"
+              },
+              "runAfter": {}
+            },
+            "Run_a_prompt": {
+              "type": "OpenApiConnection",
+              "inputs": {
+                "parameters": {
+                  "recordId": "d870c957-a4a7-49e4-a287-6d20b0ff4b15",
+                  "item/requestv2/Execution_20History": "@take(body('Create_CSV_table'), 60000)"
+                },
+                "host": {
+                  "apiId": "providers/Microsoft.ProcessSimple/operationGroups/aibuilder",
+                  "operationId": "aibuilderpredict_customprompt",
+                  "connectionName": "shared_commondataserviceforapps-1"
+                }
+              },
+              "runAfter": {
+                "Create_CSV_table": [
+                  "Succeeded"
+                ]
+              },
+              "metadata": {
+                "flowSystemMetadata": {
+                  "portalOperationApiDisplayNameOverride": "AI Builder",
+                  "portalOperationIconOverride": "https://content.powerapps.com/resource/makerx/static/pauto/images/designeroperations/aiBuilderNew.51dbdb6b.png",
+                  "portalOperationBrandColorOverride": "#0A76C4",
+                  "portalOperationApiTierOverride": "Standard"
+                }
+              }
+            },
+            "Send_an_email_(V2)": {
+              "type": "OpenApiConnection",
+              "inputs": {
+                "parameters": {
+                  "emailMessage/To": "@parameters('Batch digest recipients (new_EmaillistforBatchanalysis)')",
+                  "emailMessage/Subject": "Batch performance digest - last 4 hours (UTC)",
+                  "emailMessage/Body": "<div>@{outputs('Run_a_prompt')?['body/responsev2/predictionOutput/text']}</div><p style=\"color:#666666;font-size:12px\">Summary written by an AI Builder prompt from Application Insights batch telemetry for the 4 hours before @{utcNow('yyyy-MM-dd HH:mm')} UTC. Check the attached CSV before acting on it.</p>",
+                  "emailMessage/Attachments": [
+                    {
+                      "Name": "batch-jobs-last-4-hours.csv",
+                      "ContentBytes": "@{base64(body('Create_CSV_table'))}"
+                    }
+                  ],
+                  "emailMessage/Importance": "Normal"
+                },
+                "host": {
+                  "apiId": "/providers/Microsoft.PowerApps/apis/shared_office365",
+                  "operationId": "SendEmailV2",
+                  "connectionName": "shared_office365-1"
+                }
+              },
+              "runAfter": {
+                "Run_a_prompt": [
+                  "Succeeded"
+                ]
+              }
+            }
+          },
+          "else": {
+            "actions": {}
+          },
+          "runAfter": {
+            "Run_digest_query": [
+              "Succeeded"
+            ]
+          }
+        }
+      },
+      "outputs": {}
+    },
+    "templateName": null
+  },
+  "schemaVersion": "1.0.0.0"
+}

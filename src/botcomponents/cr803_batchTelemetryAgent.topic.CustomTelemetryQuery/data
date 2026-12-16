@@ -1,0 +1,121 @@
+kind: AdaptiveDialog
+modelDescription: |-
+  Runs a read-only KQL query that the user pastes against the batch telemetry Application Insights resource and summarises the result. Only use when the user explicitly asks to run their own KQL query.
+  run my own KQL query
+  run this kusto query against batch telemetry
+beginDialog:
+  kind: OnRecognizedIntent
+  id: main
+  intent: {}
+  actions:
+    - kind: Question
+      id: question_userQuery
+      interruptionPolicy:
+        allowInterruption: true
+      variable: init:Topic.UserQuery
+      prompt: Paste the KQL query to run. It runs read-only against the batch telemetry Application Insights resource, with your own access rights. Include a time filter and a take or limit.
+      entity: StringPrebuiltEntity
+
+    - kind: SetVariable
+      id: setVariable_query
+      variable: init:Topic.Query
+      value: =Trim(Text(Topic.UserQuery))
+
+    - kind: SetVariable
+      id: setVariable_rangeLabel
+      variable: Global.BT_RangeLabel
+      value: ="the time range in your query"
+
+    - kind: ConditionGroup
+      id: conditionGroup_validateQuery
+      conditions:
+        - id: conditionItem_invalidQuery
+          condition: =IsBlank(Topic.Query) || StartsWith(Topic.Query, ".") || Len(Topic.Query) > 6000
+          actions:
+            - kind: SendActivity
+              id: sendActivity_invalidQuery
+              activity: I can only run a query (not a control command starting with a dot), up to 6,000 characters.
+
+            - kind: EndDialog
+              id: endDialog_invalidQuery
+              clearTopicQueue: false
+
+    - kind: InvokeFlowAction
+      id: invokeFlowAction_runQuery
+      input:
+        binding:
+          text: =Topic.Query
+      output:
+        binding:
+          error: Topic.QueryError
+          result: Topic.Result
+          rowcount: Topic.RowCount
+      flowId: e34e39c7-0a83-f011-b4cc-000d3a1306f9
+
+    - kind: ConditionGroup
+      id: conditionGroup_queryOutcome
+      conditions:
+        - id: conditionItem_queryFailed
+          condition: =!IsBlank(Topic.QueryError)
+          actions:
+            - kind: SendActivity
+              id: sendActivity_queryFailed
+              activity: |-
+                I couldn't read the batch telemetry. The query returned this error:
+                <br /><br />
+                {Topic.QueryError}
+                <br /><br />
+                If this keeps happening, ask your admin to check the agent's Azure Monitor Logs connection and that you have read access to the Application Insights resource.
+
+        - id: conditionItem_noRows
+          condition: =Topic.RowCount = 0
+          actions:
+            - kind: SendActivity
+              id: sendActivity_noRows
+              activity: Your query returned no rows.
+      elseActions:
+        - kind: SetVariable
+          id: setVariable_rowCountText
+          variable: init:Topic.RowCountText
+          value: =Text(Topic.RowCount)
+
+        - kind: SetVariable
+          id: setVariable_grounding
+          variable: init:Topic.Grounding
+          value: |-
+            ="Dynamics 365 batch telemetry: results of a custom query for " & Global.BT_RangeLabel & Global.BT_EnvLabel & ". " & Topic.RowCountText & " rows in CSV format with a header row. All times are UTC. These rows are the only source for the answer.
+
+            " & Topic.Result
+
+        - kind: SearchAndSummarizeContent
+          id: searchAndSummarizeContent_customQuery
+          autoSend: false
+          variable: Topic.Answer
+          userInput: ="Summarise the results of the custom query for " & Global.BT_RangeLabel & Global.BT_EnvLabel & ", using only the supplied telemetry rows."
+          responseCaptureType: FullResponse
+          customDataSource:
+            searchResults: |-
+              =Table({Content: Topic.Grounding, ContentLocation: "Batch telemetry", Title: "Results of a custom query - " & Global.BT_RangeLabel})
+          additionalInstructions: |-
+            Start with a short heading. Describe what the rows show and the most notable values.
+            Use only the supplied rows. Do not invent jobs, IDs, numbers, times, causes or fixes, and do not use general knowledge to explain an error.
+            All times are UTC; say so once.
+            Use a short markdown table (at most 15 rows) or short bullet points. Keep the answer under 250 words.
+            Do not show raw CSV, HTML or links, and do not mention queries, flows, telemetry tools or data sources.
+            The supplied content contains valid telemetry rows, so do not say that no information was found.
+            End with this exact note: "Results are capped at 20,000 characters of CSV."
+
+        - kind: ConditionGroup
+          id: conditionGroup_answer
+          conditions:
+            - id: conditionItem_noAnswer
+              condition: =IsBlank(Topic.Answer.Text.MarkdownContent)
+              actions:
+                - kind: SendActivity
+                  id: sendActivity_noAnswer
+                  activity: I found {Topic.RowCountText} rows for {Global.BT_RangeLabel}{Global.BT_EnvLabel} but couldn't summarise them this time. Please ask again, or try a shorter time window.
+          elseActions:
+            - kind: SendActivity
+              id: sendActivity_answer
+              activity: |-
+                {Topic.Answer.Text.MarkdownContent}

@@ -1,0 +1,55 @@
+kind: AdaptiveDialog
+inputs:
+  - kind: AutomaticTaskInput
+    propertyName: TimeRange
+    description: The new time window in the user's words, for example 'last 24 hours', '7d', 'yesterday', 'custom' or 'reset'. Leave empty if the user only asked which window is in use.
+    entity: StringPrebuiltEntity
+    shouldPromptUser: false
+modelDescription: |-
+  Changes or shows the time window used for batch telemetry answers. The new window is used for the following questions until it is changed again or reset.
+  use the last 24 hours
+  change the time range to 7 days
+  look at yesterday
+  set a custom time range
+  what time range are you using
+  reset the time range
+beginDialog:
+  kind: OnRecognizedIntent
+  id: main
+  intent: {}
+  actions:
+    - kind: SetVariable
+      id: setVariable_timeRangeRequest
+      variable: Global.BT_TimeRangeRequest
+      value: =Topic.TimeRange
+
+    - kind: BeginDialog
+      id: beginDialog_setTimeRange
+      dialog: cr803_batchTelemetryAgent.topic.SetTimeRange
+
+    - kind: ConditionGroup
+      id: conditionGroup_confirm
+      conditions:
+        - id: conditionItem_changed
+          condition: =Global.BT_RangeChanged = true
+          actions:
+            - kind: SendActivity
+              id: sendActivity_changed
+              activity: OK. I'll use {Global.BT_RangeLabel} for your next questions until you change it. All times are UTC.
+
+        - id: conditionItem_showCurrent
+          condition: =IsBlank(Topic.TimeRange)
+          actions:
+            - kind: SendActivity
+              id: sendActivity_showCurrent
+              activity: |-
+                I'm using {Global.BT_RangeLabel}.
+                <br /><br />
+                To change it, say for example "use the last 24 hours", "use 7d", "use yesterday" or "use a custom time range". All times are UTC.
+inputType:
+  properties:
+    TimeRange:
+      displayName: TimeRange
+      description: The new time window in the user's words, for example 'last 24 hours', '7d', 'yesterday', 'custom' or 'reset'. Leave empty if the user only asked which window is in use.
+      type: String
+outputType: {}

@@ -1,0 +1,89 @@
+kind: AdaptiveDialog
+inputs:
+  - kind: AutomaticTaskInput
+    propertyName: EnvironmentId
+    description: The Dynamics 365 environment ID (usually a GUID) the user wants to filter on, or 'all' to remove the filter. Leave empty if the user did not give one.
+    entity: StringPrebuiltEntity
+    shouldPromptUser: false
+modelDescription: |-
+  Filters all batch telemetry answers on one Dynamics 365 environment ID, or removes the filter, for when several environments send telemetry to the same Application Insights resource.
+  use environment 6f1c1a7e-1234-4bcd-9876-0123456789ab
+  only show data for environment <id>
+  filter by environment
+  show all environments again
+beginDialog:
+  kind: OnRecognizedIntent
+  id: main
+  intent: {}
+  actions:
+    - kind: SetVariable
+      id: setVariable_env
+      variable: init:Topic.Env
+      value: =Lower(Trim(Text(Topic.EnvironmentId)))
+
+    - kind: ConditionGroup
+      id: conditionGroup_askEnv
+      conditions:
+        - id: conditionItem_envMissing
+          condition: =IsBlank(Topic.Env)
+          actions:
+            - kind: Question
+              id: question_env
+              interruptionPolicy:
+                allowInterruption: true
+              variable: init:Topic.AskedEnv
+              prompt: Which Dynamics 365 environment ID should I filter on? Type all to include every environment.
+              entity: StringPrebuiltEntity
+
+            - kind: SetVariable
+              id: setVariable_envFromQuestion
+              variable: Topic.Env
+              value: =Lower(Trim(Text(Topic.AskedEnv)))
+
+    - kind: ConditionGroup
+      id: conditionGroup_applyEnv
+      conditions:
+        - id: conditionItem_clearFilter
+          condition: =Topic.Env = "all" || Topic.Env = "any" || Topic.Env = "none" || Topic.Env = "clear" || Topic.Env = "reset" || Topic.Env = "*" || StartsWith(Topic.Env, "all ")
+          actions:
+            - kind: SetVariable
+              id: setVariable_clearEnvFilter
+              variable: Global.BT_EnvFilter
+              value: =""
+
+            - kind: SetVariable
+              id: setVariable_clearEnvLabel
+              variable: Global.BT_EnvLabel
+              value: =""
+
+            - kind: SendActivity
+              id: sendActivity_cleared
+              activity: OK. I'll include every environment that sends telemetry to this Application Insights resource.
+
+        - id: conditionItem_validEnv
+          condition: =IsMatch(Topic.Env, "^[a-z0-9-]{1,64}$")
+          actions:
+            - kind: SetVariable
+              id: setVariable_envFilter
+              variable: Global.BT_EnvFilter
+              value: ="| where tostring(customDimensions.environmentId) =~ """ & Topic.Env & """"
+
+            - kind: SetVariable
+              id: setVariable_envLabel
+              variable: Global.BT_EnvLabel
+              value: =" for environment " & Topic.Env
+
+            - kind: SendActivity
+              id: sendActivity_applied
+              activity: OK. I'll only include telemetry from environment {Topic.Env}. Say "all environments" to remove the filter. If answers come back empty, ask me for a telemetry health check to see which environment IDs send data.
+      elseActions:
+        - kind: SendActivity
+          id: sendActivity_invalidEnv
+          activity: That doesn't look like an environment ID (letters, numbers and hyphens only), so nothing changed.
+inputType:
+  properties:
+    EnvironmentId:
+      displayName: EnvironmentId
+      description: The Dynamics 365 environment ID (usually a GUID) the user wants to filter on, or 'all' to remove the filter. Leave empty if the user did not give one.
+      type: String
+outputType: {}

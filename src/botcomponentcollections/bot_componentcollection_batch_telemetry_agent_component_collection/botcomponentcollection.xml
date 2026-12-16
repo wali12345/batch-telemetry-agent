@@ -1,0 +1,7 @@
+<botcomponentcollection schemaname="bot_componentcollection_batch_telemetry_agent_component_collection">
+  <description>A collection of all reusable components of Batch agent</description>
+  <iscustomizable>1</iscustomizable>
+  <name>BatchTelemetryAgentComponentCollection</name>
+  <statecode>0</statecode>
+  <statuscode>1</statuscode>
+</botcomponentcollection>

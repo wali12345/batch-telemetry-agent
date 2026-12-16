@@ -1,0 +1,326 @@
+kind: AdaptiveDialog
+beginDialog:
+  kind: OnRecognizedIntent
+  id: main
+  intent: {}
+  actions:
+    - kind: SetVariable
+      id: setVariable_changedReset
+      variable: Global.BT_RangeChanged
+      value: =false
+
+    - kind: SetVariable
+      id: setVariable_request
+      variable: init:Topic.Req
+      value: =Lower(Trim(Text(Global.BT_TimeRangeRequest)))
+
+    - kind: SetVariable
+      id: setVariable_consumeRequest
+      variable: Global.BT_TimeRangeRequest
+      value: =""
+
+    - kind: ConditionGroup
+      id: conditionGroup_hasRequest
+      conditions:
+        - id: conditionItem_hasRequest
+          condition: =!IsBlank(Topic.Req)
+          actions:
+            - kind: SetVariable
+              id: setVariable_normalise
+              variable: init:Topic.Norm
+              value: =Substitute(Substitute(Substitute(Substitute(Substitute(Substitute(Substitute(Substitute(Substitute(Substitute(Substitute(Substitute(Substitute(Substitute(Substitute(Substitute(Substitute(Substitute(Substitute(Substitute(Substitute(Substitute(Substitute(Substitute(Substitute(Substitute(Substitute(Substitute(Substitute(Substitute(Substitute(Substitute(Substitute(Substitute(Substitute(Substitute(Substitute(Substitute(Substitute(Substitute(Substitute((" " & Topic.Req & " "), " for the ", " "), " in the ", " "), " over the ", " "), " during the ", " "), " within the ", " "), " for ", " "), " in ", " "), " over ", " "), " during ", " "), " within ", " "), " last ", " "), " past ", " "), " previous ", " "), " recent ", " "), " the ", " "), " an ", " 1 "), " a ", " 1 "), " one ", " 1 "), " two ", " 2 "), " three ", " 3 "), " four ", " 4 "), " six ", " 6 "), " seven ", " 7 "), " twelve ", " 12 "), " fourteen ", " 14 "), " thirty ", " 30 "), "minutes", "m"), "minute", "m"), "mins", "m"), "min", "m"), "hours", "h"), "hour", "h"), "hrs", "h"), "hr", "h"), "months", "mo"), "month", "mo"), "weeks", "w"), "week", "w"), "days", "d"), "day", "d"), " ", "")
+
+            - kind: SetVariable
+              id: setVariable_stripIsoPrefix
+              variable: Topic.Norm
+              value: =If(StartsWith(Topic.Norm, "pt"), Mid(Topic.Norm, 3), If(StartsWith(Topic.Norm, "p") && IsMatch(Topic.Norm, "p[0-9]+[mhdw]"), Mid(Topic.Norm, 2), Topic.Norm))
+
+            - kind: SetVariable
+              id: setVariable_mapUnits
+              variable: Topic.Norm
+              value: =Switch(Topic.Norm, "h", "1h", "d", "1d", "m", "1m", "w", "7d", "1w", "7d", "2w", "14d", "3w", "21d", "4w", "28d", "mo", "30d", "1mo", "30d", "2mo", "60d", "3mo", "90d", Topic.Norm)
+
+            - kind: ConditionGroup
+              id: conditionGroup_classify
+              conditions:
+                - id: conditionItem_reset
+                  condition: ="reset" in Topic.Req || "default" in Topic.Req
+                  actions:
+                    - kind: SetVariable
+                      id: setVariable_resetChosen
+                      variable: Global.BT_RangeChosen
+                      value: =""
+
+                    - kind: SetVariable
+                      id: setVariable_resetChanged
+                      variable: Global.BT_RangeChanged
+                      value: =true
+
+                - id: conditionItem_noWindow
+                  condition: =Topic.Norm = "" || Topic.Norm = "now" || Topic.Norm = "rightnow" || Topic.Norm = "current" || Topic.Norm = "currently" || Topic.Norm = "latest"
+                  actions:
+                    - kind: SetVariable
+                      id: setVariable_noWindow
+                      variable: init:Topic.Ignored
+                      value: =true
+
+                - id: conditionItem_yesterday
+                  condition: ="yesterday" in Topic.Req
+                  actions:
+                    - kind: SetVariable
+                      id: setVariable_yesterdayChosen
+                      variable: Global.BT_RangeChosen
+                      value: ="yesterday"
+
+                    - kind: SetVariable
+                      id: setVariable_yesterdayChanged
+                      variable: Global.BT_RangeChanged
+                      value: =true
+
+                - id: conditionItem_today
+                  condition: ="today" in Topic.Req || "this morning" in Topic.Req || "since midnight" in Topic.Req
+                  actions:
+                    - kind: SetVariable
+                      id: setVariable_todayChosen
+                      variable: Global.BT_RangeChosen
+                      value: ="today"
+
+                    - kind: SetVariable
+                      id: setVariable_todayChanged
+                      variable: Global.BT_RangeChanged
+                      value: =true
+
+                - id: conditionItem_inlineCustom
+                  condition: =IsMatch(Topic.Req, "^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} (to|and|until|-) [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}$")
+                  actions:
+                    - kind: SetVariable
+                      id: setVariable_fromInline
+                      variable: init:Topic.FromText
+                      value: =Left(Topic.Req, 16)
+
+                    - kind: SetVariable
+                      id: setVariable_toInline
+                      variable: init:Topic.ToText
+                      value: =Right(Topic.Req, 16)
+
+                - id: conditionItem_askCustom
+                  condition: ="custom" in Topic.Req || IsMatch(Topic.Req, ".*[0-9]{4}-[0-9]{2}-[0-9]{2}.*")
+                  actions:
+                    - kind: Question
+                      id: question_customFrom
+                      interruptionPolicy:
+                        allowInterruption: true
+                      variable: init:Topic.AskedFrom
+                      prompt: Start of the window in UTC, as YYYY-MM-DD HH:mm (for example 2026-12-01 08:00).
+                      entity: StringPrebuiltEntity
+
+                    - kind: Question
+                      id: question_customTo
+                      interruptionPolicy:
+                        allowInterruption: true
+                      variable: init:Topic.AskedTo
+                      prompt: End of the window in UTC, as YYYY-MM-DD HH:mm.
+                      entity: StringPrebuiltEntity
+
+                    - kind: SetVariable
+                      id: setVariable_fromAsked
+                      variable: Topic.FromText
+                      value: =Trim(Text(Topic.AskedFrom))
+
+                    - kind: SetVariable
+                      id: setVariable_toAsked
+                      variable: Topic.ToText
+                      value: =Trim(Text(Topic.AskedTo))
+
+                - id: conditionItem_timespan
+                  condition: =IsMatch(Topic.Norm, "^([1-9][0-9]{0,2}(m|h)|([1-9]|[1-8][0-9]|90)d)$")
+                  actions:
+                    - kind: SetVariable
+                      id: setVariable_timespanChosen
+                      variable: Global.BT_RangeChosen
+                      value: =Topic.Norm
+
+                    - kind: SetVariable
+                      id: setVariable_timespanChanged
+                      variable: Global.BT_RangeChanged
+                      value: =true
+              elseActions:
+                - kind: SetVariable
+                  id: setVariable_unrecognised
+                  variable: init:Topic.Bad
+                  value: =true
+
+            - kind: ConditionGroup
+              id: conditionGroup_customGiven
+              conditions:
+                - id: conditionItem_customGiven
+                  condition: =!IsBlank(Topic.FromText)
+                  actions:
+                    - kind: SetVariable
+                      id: setVariable_fromValue
+                      variable: init:Topic.FromValue
+                      value: =IfError(DateTimeValue(Topic.FromText, "en-US"), Blank())
+
+                    - kind: SetVariable
+                      id: setVariable_toValue
+                      variable: init:Topic.ToValue
+                      value: =IfError(DateTimeValue(Topic.ToText, "en-US"), Blank())
+
+                    - kind: ConditionGroup
+                      id: conditionGroup_customValid
+                      conditions:
+                        - id: conditionItem_customInvalid
+                          condition: =!IsMatch(Topic.FromText, "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01]) ([01][0-9]|2[0-3]):[0-5][0-9]$") || !IsMatch(Topic.ToText, "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01]) ([01][0-9]|2[0-3]):[0-5][0-9]$") || IsBlank(Topic.FromValue) || IsBlank(Topic.ToValue) || Topic.FromValue >= Topic.ToValue
+                          actions:
+                            - kind: SetVariable
+                              id: setVariable_badCustom
+                              variable: init:Topic.BadCustom
+                              value: =true
+                      elseActions:
+                        - kind: SetVariable
+                          id: setVariable_customStart
+                          variable: Global.BT_CustomStart
+                          value: =Substitute(Topic.FromText, " ", "T") & ":00Z"
+
+                        - kind: SetVariable
+                          id: setVariable_customEnd
+                          variable: Global.BT_CustomEnd
+                          value: =Substitute(Topic.ToText, " ", "T") & ":00Z"
+
+                        - kind: SetVariable
+                          id: setVariable_customChosen
+                          variable: Global.BT_RangeChosen
+                          value: ="custom"
+
+                        - kind: SetVariable
+                          id: setVariable_customChanged
+                          variable: Global.BT_RangeChanged
+                          value: =true
+
+    - kind: SetVariable
+      id: setVariable_effective
+      variable: init:Topic.Effective
+      value: =If(!IsBlank(Global.BT_RangeChosen), Global.BT_RangeChosen, If(!IsBlank(Global.BT_DefaultRange), Global.BT_DefaultRange, "1h"))
+
+    - kind: SetVariable
+      id: setVariable_consumeDefault
+      variable: Global.BT_DefaultRange
+      value: =""
+
+    - kind: ConditionGroup
+      id: conditionGroup_buildFilter
+      conditions:
+        - id: conditionItem_filterToday
+          condition: =Topic.Effective = "today"
+          actions:
+            - kind: SetVariable
+              id: setVariable_todayFilter
+              variable: Global.BT_TimeFilter
+              value: ="| where timestamp between (startofday(now()) .. now())"
+
+            - kind: SetVariable
+              id: setVariable_todayStart
+              variable: Global.BT_StartKql
+              value: ="startofday(now())"
+
+            - kind: SetVariable
+              id: setVariable_todayEnd
+              variable: Global.BT_EndKql
+              value: ="now()"
+
+            - kind: SetVariable
+              id: setVariable_todayLabel
+              variable: Global.BT_RangeLabel
+              value: ="today (since 00:00 UTC)"
+
+        - id: conditionItem_filterYesterday
+          condition: =Topic.Effective = "yesterday"
+          actions:
+            - kind: SetVariable
+              id: setVariable_yesterdayFilter
+              variable: Global.BT_TimeFilter
+              value: ="| where timestamp between (startofday(now(), -1) .. startofday(now()))"
+
+            - kind: SetVariable
+              id: setVariable_yesterdayStart
+              variable: Global.BT_StartKql
+              value: ="startofday(now(), -1)"
+
+            - kind: SetVariable
+              id: setVariable_yesterdayEnd
+              variable: Global.BT_EndKql
+              value: ="startofday(now())"
+
+            - kind: SetVariable
+              id: setVariable_yesterdayLabel
+              variable: Global.BT_RangeLabel
+              value: ="yesterday (UTC)"
+
+        - id: conditionItem_filterCustom
+          condition: =Topic.Effective = "custom" && !IsBlank(Global.BT_CustomStart) && !IsBlank(Global.BT_CustomEnd)
+          actions:
+            - kind: SetVariable
+              id: setVariable_customFilter
+              variable: Global.BT_TimeFilter
+              value: ="| where timestamp between (datetime(" & Global.BT_CustomStart & ") .. datetime(" & Global.BT_CustomEnd & "))"
+
+            - kind: SetVariable
+              id: setVariable_customStartKql
+              variable: Global.BT_StartKql
+              value: ="datetime(" & Global.BT_CustomStart & ")"
+
+            - kind: SetVariable
+              id: setVariable_customEndKql
+              variable: Global.BT_EndKql
+              value: ="datetime(" & Global.BT_CustomEnd & ")"
+
+            - kind: SetVariable
+              id: setVariable_customLabel
+              variable: Global.BT_RangeLabel
+              value: =Substitute(Left(Global.BT_CustomStart, 16), "T", " ") & " to " & Substitute(Left(Global.BT_CustomEnd, 16), "T", " ") & " UTC"
+      elseActions:
+        - kind: SetVariable
+          id: setVariable_spanGuard
+          variable: Topic.Effective
+          value: =If(IsMatch(Topic.Effective, "^([1-9][0-9]{0,2}(m|h)|([1-9]|[1-8][0-9]|90)d)$"), Topic.Effective, "1h")
+
+        - kind: SetVariable
+          id: setVariable_spanFilter
+          variable: Global.BT_TimeFilter
+          value: ="| where timestamp between (ago(" & Topic.Effective & ") .. now())"
+
+        - kind: SetVariable
+          id: setVariable_spanStart
+          variable: Global.BT_StartKql
+          value: ="ago(" & Topic.Effective & ")"
+
+        - kind: SetVariable
+          id: setVariable_spanEnd
+          variable: Global.BT_EndKql
+          value: ="now()"
+
+        - kind: SetVariable
+          id: setVariable_spanLabel
+          variable: Global.BT_RangeLabel
+          value: ="the last " & If(Left(Topic.Effective, Len(Topic.Effective) - 1) = "1", Switch(Right(Topic.Effective, 1), "m", "minute", "h", "hour", "d", "day", Topic.Effective), Left(Topic.Effective, Len(Topic.Effective) - 1) & Switch(Right(Topic.Effective, 1), "m", " minutes", "h", " hours", "d", " days", ""))
+
+    - kind: ConditionGroup
+      id: conditionGroup_explainProblem
+      conditions:
+        - id: conditionItem_badRequest
+          condition: =Topic.Bad = true
+          actions:
+            - kind: SendActivity
+              id: sendActivity_badRequest
+              activity: I couldn't use the time window "{Topic.Req}", so I used {Global.BT_RangeLabel}. Try 30m, 6h, 24h, 7d (up to 90d), today, yesterday or custom.
+
+        - id: conditionItem_badCustom
+          condition: =Topic.BadCustom = true
+          actions:
+            - kind: SendActivity
+              id: sendActivity_badCustom
+              activity: That custom window isn't valid (use YYYY-MM-DD HH:mm in UTC, with the end after the start), so I used {Global.BT_RangeLabel}.
+
+    - kind: EndDialog
+      id: endDialog_returnToCaller
+      clearTopicQueue: false

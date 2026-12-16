@@ -1,0 +1,13 @@
+<environmentvariabledefinition schemaname="new_BatchTelemetrySubscriptionId">
+  <description default="ID (GUID) of the Azure subscription that contains the Application Insights resource receiving Dynamics 365 finance and operations telemetry.">
+    <label description="ID (GUID) of the Azure subscription that contains the Application Insights resource receiving Dynamics 365 finance and operations telemetry." languagecode="1033" />
+  </description>
+  <displayname default="Batch telemetry - Azure subscription ID">
+    <label description="Batch telemetry - Azure subscription ID" languagecode="1033" />
+  </displayname>
+  <introducedversion>2.0.0.0</introducedversion>
+  <iscustomizable>1</iscustomizable>
+  <isrequired>1</isrequired>
+  <secretstore>0</secretstore>
+  <type>100000000</type>
+</environmentvariabledefinition>

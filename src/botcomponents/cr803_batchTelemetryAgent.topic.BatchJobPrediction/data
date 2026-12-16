@@ -1,0 +1,227 @@
+kind: AdaptiveDialog
+inputs:
+  - kind: AutomaticTaskInput
+    propertyName: BatchJobId
+    description: The numeric batch job ID the user gave, for example 5637144576. Leave empty if the user did not give one.
+    entity: StringPrebuiltEntity
+    shouldPromptUser: false
+
+  - kind: AutomaticTaskInput
+    propertyName: HistoryWindow
+    description: How much history to base the estimate on, in the user's words, for example 'last 30 days'. Leave empty if the user did not say.
+    entity: StringPrebuiltEntity
+    shouldPromptUser: false
+modelDescription: |-
+  Estimates how long a batch job's tasks take, from the median and spread of its past completed tasks, adjusted for current throttling, free threads and queue.
+  Use for how long a batch job will take, expected duration, estimates or "when will my batch job finish".
+  how long will batch job 5637144576 take
+  expected duration of batch job 68719759775
+  estimate run time for a batch job based on the last 30 days
+beginDialog:
+  kind: OnRecognizedIntent
+  id: main
+  intent: {}
+  actions:
+    - kind: SetVariable
+      id: setVariable_jobId
+      variable: init:Topic.JobId
+      value: =Substitute(Substitute(Substitute(Trim(Text(Topic.BatchJobId)), ",", ""), " ", ""), "#", "")
+
+    - kind: ConditionGroup
+      id: conditionGroup_askJobId
+      conditions:
+        - id: conditionItem_jobIdMissing
+          condition: =IsBlank(Topic.JobId)
+          actions:
+            - kind: Question
+              id: question_jobId
+              interruptionPolicy:
+                allowInterruption: true
+              variable: init:Topic.AskedJobId
+              prompt: Which batch job ID? It's the number in the Job ID column on the Batch jobs page.
+              entity: StringPrebuiltEntity
+
+            - kind: SetVariable
+              id: setVariable_jobIdFromQuestion
+              variable: Topic.JobId
+              value: =Substitute(Substitute(Substitute(Trim(Text(Topic.AskedJobId)), ",", ""), " ", ""), "#", "")
+
+    - kind: ConditionGroup
+      id: conditionGroup_validateJobId
+      conditions:
+        - id: conditionItem_jobIdInvalid
+          condition: =!IsMatch(Topic.JobId, "^[0-9]{1,20}$")
+          actions:
+            - kind: SendActivity
+              id: sendActivity_jobIdInvalid
+              activity: Batch job IDs are numbers only, for example 5637144576. Please ask again with the job ID.
+
+            - kind: EndDialog
+              id: endDialog_jobIdInvalid
+              clearTopicQueue: false
+
+    - kind: SetVariable
+      id: setVariable_historyRequest
+      variable: init:Topic.HistReq
+      value: =Lower(Trim(Text(Topic.HistoryWindow)))
+
+    - kind: SetVariable
+      id: setVariable_normalise
+      variable: init:Topic.Hist
+      value: =Substitute(Substitute(Substitute(Substitute(Substitute(Substitute(Substitute(Substitute(Substitute(Substitute(Substitute(Substitute(Substitute(Substitute(Substitute(Substitute(Substitute(Substitute(Substitute(Substitute(Substitute(Substitute(Substitute(Substitute(Substitute(Substitute(Substitute(Substitute(Substitute(Substitute(Substitute(Substitute(Substitute(Substitute(Substitute(Substitute(Substitute(Substitute(Substitute(Substitute(Substitute((" " & Topic.HistReq & " "), " for the ", " "), " in the ", " "), " over the ", " "), " during the ", " "), " within the ", " "), " for ", " "), " in ", " "), " over ", " "), " during ", " "), " within ", " "), " last ", " "), " past ", " "), " previous ", " "), " recent ", " "), " the ", " "), " an ", " 1 "), " a ", " 1 "), " one ", " 1 "), " two ", " 2 "), " three ", " 3 "), " four ", " 4 "), " six ", " 6 "), " seven ", " 7 "), " twelve ", " 12 "), " fourteen ", " 14 "), " thirty ", " 30 "), "minutes", "m"), "minute", "m"), "mins", "m"), "min", "m"), "hours", "h"), "hour", "h"), "hrs", "h"), "hr", "h"), "months", "mo"), "month", "mo"), "weeks", "w"), "week", "w"), "days", "d"), "day", "d"), " ", "")
+
+    - kind: SetVariable
+      id: setVariable_stripIsoPrefix
+      variable: Topic.Hist
+      value: =If(StartsWith(Topic.Hist, "pt"), Mid(Topic.Hist, 3), If(StartsWith(Topic.Hist, "p") && IsMatch(Topic.Hist, "p[0-9]+[mhdw]"), Mid(Topic.Hist, 2), Topic.Hist))
+
+    - kind: SetVariable
+      id: setVariable_mapUnits
+      variable: Topic.Hist
+      value: =Switch(Topic.Hist, "h", "1h", "d", "1d", "m", "1m", "w", "7d", "1w", "7d", "2w", "14d", "3w", "21d", "4w", "28d", "mo", "30d", "1mo", "30d", "2mo", "60d", "3mo", "90d", Topic.Hist)
+
+    - kind: SetVariable
+      id: setVariable_historyDefault
+      variable: Topic.Hist
+      value: =If(IsMatch(Topic.Hist, "^([1-9][0-9]{0,2}(m|h)|([1-9]|[1-8][0-9]|90)d)$"), Topic.Hist, "7d")
+
+    - kind: SetVariable
+      id: setVariable_historyLabel
+      variable: init:Topic.HistLabel
+      value: ="the last " & If(Left(Topic.Hist, Len(Topic.Hist) - 1) = "1", Switch(Right(Topic.Hist, 1), "m", "minute", "h", "hour", "d", "day", Topic.Hist), Left(Topic.Hist, Len(Topic.Hist) - 1) & Switch(Right(Topic.Hist, 1), "m", " minutes", "h", " hours", "d", " days", ""))
+
+    - kind: SetVariable
+      id: setVariable_query
+      variable: init:Topic.Query
+      value: |-
+        ="let history = customEvents
+        | where timestamp > ago(" & Topic.Hist & ") " & Global.BT_EnvFilter & "
+        | where name in (""BatchTaskStart"", ""BatchTaskFinished"")
+        | where tostring(customDimensions.BatchJobId) == """ & Topic.JobId & """
+        | extend ActivityId = tostring(customDimensions.activityId),
+                 Caption    = tostring(customDimensions.BatchJobCaption),
+                 ClassName  = tostring(customDimensions.ClassName)
+        | summarize StartTime = minif(timestamp, name == ""BatchTaskStart""), EndTime = maxif(timestamp, name == ""BatchTaskFinished""),
+                    Caption = take_any(Caption), ClassName = take_any(ClassName)
+                    by ActivityId
+        | where isnotempty(StartTime) and isnotempty(EndTime)
+        | extend DurationSec = datetime_diff('millisecond', EndTime, StartTime) / 1000.0;
+        let throttledLastHour = toscalar(customEvents
+        | where timestamp > ago(1h) " & Global.BT_EnvFilter & "
+        | where name == ""BatchThrottled""
+        | count);
+        let threadsLastHour = customEvents
+        | where timestamp > ago(1h) " & Global.BT_EnvFilter & "
+        | where name == ""BatchThreadInfo""
+        | extend i = parse_json(tostring(customDimensions.InfoMessage))
+        | extend Available = toreal(i.MaxThreadCount) - toreal(i.CurrentBatchTasks) - toreal(i.ReservedNumberOfThreads)
+        | summarize MinAvailable = min(Available), AvgQueue = avg(toreal(i.TaskQueueCount));
+        history
+        | summarize Runs = count(), MedianSec = percentile(DurationSec, 50), P75Sec = percentile(DurationSec, 75),
+                    P95Sec = percentile(DurationSec, 95), MaxSec = max(DurationSec), LastRunEndUtc = max(EndTime)
+                    by Caption, ClassName
+        | extend ThrottledEventsLastHour = throttledLastHour,
+                 MinAvailableThreadsLastHour = toscalar(threadsLastHour | project MinAvailable),
+                 AvgQueueLastHour = toscalar(threadsLastHour | project AvgQueue)
+        | extend Factor = iff(ThrottledEventsLastHour > 0, 1.3, 1.0)
+                        * iff(isnotnull(MinAvailableThreadsLastHour) and MinAvailableThreadsLastHour < 2, 1.5, 1.0)
+                        * iff(isnotnull(AvgQueueLastHour) and AvgQueueLastHour > 50, 1.2, 1.0)
+        | extend ExpectedSec = round(MedianSec * Factor, 1), LikelyRangeSec = strcat(round(MedianSec * Factor, 1), "" to "", round(P95Sec * Factor, 1)),
+                 MedianSec = round(MedianSec, 1), P75Sec = round(P75Sec, 1), P95Sec = round(P95Sec, 1), MaxSec = round(MaxSec, 1),
+                 AvgQueueLastHour = round(AvgQueueLastHour, 1)
+        | order by ExpectedSec desc
+        | take 20"
+
+    - kind: InvokeFlowAction
+      id: invokeFlowAction_runQuery
+      input:
+        binding:
+          text: =Topic.Query
+      output:
+        binding:
+          error: Topic.QueryError
+          result: Topic.Result
+          rowcount: Topic.RowCount
+      flowId: e34e39c7-0a83-f011-b4cc-000d3a1306f9
+
+    - kind: ConditionGroup
+      id: conditionGroup_queryOutcome
+      conditions:
+        - id: conditionItem_queryFailed
+          condition: =!IsBlank(Topic.QueryError)
+          actions:
+            - kind: SendActivity
+              id: sendActivity_queryFailed
+              activity: |-
+                I couldn't read the batch telemetry. The query returned this error:
+                <br /><br />
+                {Topic.QueryError}
+                <br /><br />
+                If this keeps happening, ask your admin to check the agent's Azure Monitor Logs connection and that you have read access to the Application Insights resource.
+
+        - id: conditionItem_noRows
+          condition: =Topic.RowCount = 0
+          actions:
+            - kind: SendActivity
+              id: sendActivity_noRows
+              activity: I found no completed tasks for batch job {Topic.JobId} in {Topic.HistLabel}{Global.BT_EnvLabel}, so I can't estimate how long it takes. Try a longer history, for example "based on the last 30 days".
+      elseActions:
+        - kind: SetVariable
+          id: setVariable_rowCountText
+          variable: init:Topic.RowCountText
+          value: =Text(Topic.RowCount)
+
+        - kind: SetVariable
+          id: setVariable_grounding
+          variable: init:Topic.Grounding
+          value: |-
+            ="Dynamics 365 batch telemetry: duration statistics of completed tasks of batch job " & Topic.JobId & " over " & Topic.HistLabel & Global.BT_EnvLabel & ", plus current conditions from the last hour. " & Topic.RowCountText & " rows in CSV format with a header row, one per task class. All times are UTC. These rows are the only source for the answer.
+
+            " & Topic.Result
+
+        - kind: SearchAndSummarizeContent
+          id: searchAndSummarizeContent_prediction
+          autoSend: false
+          variable: Topic.Answer
+          userInput: ="Estimate how long batch job " & Topic.JobId & " takes, using only the supplied telemetry rows."
+          responseCaptureType: FullResponse
+          customDataSource:
+            searchResults: |-
+              =Table({Content: Topic.Grounding, ContentLocation: "Batch telemetry", Title: "Duration statistics for batch job " & Topic.JobId})
+          additionalInstructions: |-
+            Start with a short heading that includes the batch job ID and the Caption.
+            For each task class give: Runs (past completed tasks used), MedianSec, the LikelyRangeSec and ExpectedSec. Show durations over 120 seconds in minutes.
+            ExpectedSec is the median multiplied by Factor. If Factor is above 1, explain that the estimate was raised for current conditions in the last hour: throttling events (x1.3), fewer than 2 free batch threads (x1.5) or an average queue above 50 tasks (x1.2), using ThrottledEventsLastHour, MinAvailableThreadsLastHour and AvgQueueLastHour.
+            If Runs is below 5 for a class, warn that the estimate is weak.
+            Use only the supplied rows. Do not invent jobs, IDs, numbers, times, causes or fixes, and do not use general knowledge to explain an error.
+            All times are UTC; say so once.
+            Use a short markdown table (at most 15 rows) or short bullet points. Keep the answer under 250 words.
+            Do not show raw CSV, HTML or links, and do not mention queries, flows, telemetry tools or data sources.
+            The supplied content contains valid telemetry rows, so do not say that no information was found.
+            End with this exact note: "Estimates come from past completed tasks and are a guide, not a guarantee."
+
+        - kind: ConditionGroup
+          id: conditionGroup_answer
+          conditions:
+            - id: conditionItem_noAnswer
+              condition: =IsBlank(Topic.Answer.Text.MarkdownContent)
+              actions:
+                - kind: SendActivity
+                  id: sendActivity_noAnswer
+                  activity: I found duration statistics for batch job {Topic.JobId} but couldn't summarise them this time. Please ask again.
+          elseActions:
+            - kind: SendActivity
+              id: sendActivity_answer
+              activity: |-
+                {Topic.Answer.Text.MarkdownContent}
+inputType:
+  properties:
+    BatchJobId:
+      displayName: BatchJobId
+      description: The numeric batch job ID the user gave, for example 5637144576. Leave empty if the user did not give one.
+      type: String
+    HistoryWindow:
+      displayName: HistoryWindow
+      description: How much history to base the estimate on, in the user's words, for example 'last 30 days'. Leave empty if the user did not say.
+      type: String
+outputType: {}

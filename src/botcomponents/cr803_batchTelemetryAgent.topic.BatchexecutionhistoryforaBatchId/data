@@ -1,0 +1,200 @@
+kind: AdaptiveDialog
+inputs:
+  - kind: AutomaticTaskInput
+    propertyName: BatchJobId
+    description: The numeric batch job ID the user gave, for example 5637144576. Leave empty if the user did not give one.
+    entity: StringPrebuiltEntity
+    shouldPromptUser: false
+
+  - kind: AutomaticTaskInput
+    propertyName: TimeRange
+    description: The time window the user asked for, in their own words, for example 'last 24 hours', '7d', 'today', 'yesterday' or 'custom'. Leave empty if the user did not mention a time window.
+    entity: StringPrebuiltEntity
+    shouldPromptUser: false
+modelDescription: |-
+  Task-level execution history for one batch job ID: each task's start, end, status, duration, retries and AOS.
+  Use when the user gives or asks about a specific batch job ID.
+  execution history for batch job 5637144576
+  show the tasks of batch job ID 68719759775 for the last 7 days
+  how long did batch job 5637144576 take
+  batch execution history for a batch job id
+beginDialog:
+  kind: OnRecognizedIntent
+  id: main
+  intent: {}
+  actions:
+    - kind: SetVariable
+      id: setVariable_jobId
+      variable: init:Topic.JobId
+      value: =Substitute(Substitute(Substitute(Trim(Text(Topic.BatchJobId)), ",", ""), " ", ""), "#", "")
+
+    - kind: ConditionGroup
+      id: conditionGroup_askJobId
+      conditions:
+        - id: conditionItem_jobIdMissing
+          condition: =IsBlank(Topic.JobId)
+          actions:
+            - kind: Question
+              id: question_jobId
+              interruptionPolicy:
+                allowInterruption: true
+              variable: init:Topic.AskedJobId
+              prompt: Which batch job ID? It's the number in the Job ID column on the Batch jobs page.
+              entity: StringPrebuiltEntity
+
+            - kind: SetVariable
+              id: setVariable_jobIdFromQuestion
+              variable: Topic.JobId
+              value: =Substitute(Substitute(Substitute(Trim(Text(Topic.AskedJobId)), ",", ""), " ", ""), "#", "")
+
+    - kind: ConditionGroup
+      id: conditionGroup_validateJobId
+      conditions:
+        - id: conditionItem_jobIdInvalid
+          condition: =!IsMatch(Topic.JobId, "^[0-9]{1,20}$")
+          actions:
+            - kind: SendActivity
+              id: sendActivity_jobIdInvalid
+              activity: Batch job IDs are numbers only, for example 5637144576. Please ask again with the job ID.
+
+            - kind: EndDialog
+              id: endDialog_jobIdInvalid
+              clearTopicQueue: false
+
+    - kind: SetVariable
+      id: setVariable_timeRangeRequest
+      variable: Global.BT_TimeRangeRequest
+      value: =Topic.TimeRange
+
+    - kind: SetVariable
+      id: setVariable_defaultRange
+      variable: Global.BT_DefaultRange
+      value: ="24h"
+
+    - kind: BeginDialog
+      id: beginDialog_setTimeRange
+      dialog: cr803_batchTelemetryAgent.topic.SetTimeRange
+
+    - kind: SetVariable
+      id: setVariable_query
+      variable: init:Topic.Query
+      value: |-
+        ="customEvents
+        " & Global.BT_TimeFilter & " " & Global.BT_EnvFilter & "
+        | where name in (""BatchTaskStart"", ""BatchTaskFinished"", ""BatchTaskFailure"")
+        | where tostring(customDimensions.BatchJobId) == """ & Topic.JobId & """
+        | extend ActivityId = tostring(customDimensions.activityId),
+                 BatchJobId = tostring(customDimensions.BatchJobId),
+                 Caption    = tostring(customDimensions.BatchJobCaption),
+                 ClassName  = tostring(customDimensions.ClassName),
+                 TaskId     = coalesce(tostring(customDimensions.BatchJobTaskId), tostring(customDimensions.BatchTaskId)),
+                 RetryCount = toint(parse_json(tostring(customDimensions.InfoMessage)).RetryCount),
+                 AOS        = tostring(split(cloud_RoleInstance, ""-"")[0])
+        | summarize StartTime  = minif(timestamp, name == ""BatchTaskStart""),
+                    EndTime    = maxif(timestamp, name == ""BatchTaskFinished""),
+                    FailedAt   = maxif(timestamp, name == ""BatchTaskFailure""),
+                    BatchJobId = take_any(BatchJobId), Caption = take_any(Caption), ClassName = take_any(ClassName),
+                    TaskId = take_any(TaskId), RetryCount = max(RetryCount), AOS = take_any(AOS)
+                    by ActivityId
+        | where isnotempty(StartTime)
+        | extend Status = case(isnotempty(EndTime) and (isempty(FailedAt) or EndTime > FailedAt), ""Completed"",
+                               isnotempty(FailedAt), ""Failed"", ""No end event yet""),
+                 DurationSec = iff(isnotempty(EndTime) or isnotempty(FailedAt),
+                                   round(datetime_diff('millisecond', coalesce(EndTime, FailedAt), StartTime) / 1000.0, 1), real(null))
+        | project StartTimeUtc = StartTime, EndTimeUtc = EndTime, FailedAtUtc = FailedAt, Status, DurationSec, RetryCount,
+                  Caption, ClassName, TaskId, AOS, BatchJobId
+        | order by StartTimeUtc desc
+        | take 100"
+
+    - kind: InvokeFlowAction
+      id: invokeFlowAction_runQuery
+      input:
+        binding:
+          text: =Topic.Query
+      output:
+        binding:
+          error: Topic.QueryError
+          result: Topic.Result
+          rowcount: Topic.RowCount
+      flowId: e34e39c7-0a83-f011-b4cc-000d3a1306f9
+
+    - kind: ConditionGroup
+      id: conditionGroup_queryOutcome
+      conditions:
+        - id: conditionItem_queryFailed
+          condition: =!IsBlank(Topic.QueryError)
+          actions:
+            - kind: SendActivity
+              id: sendActivity_queryFailed
+              activity: |-
+                I couldn't read the batch telemetry. The query returned this error:
+                <br /><br />
+                {Topic.QueryError}
+                <br /><br />
+                If this keeps happening, ask your admin to check the agent's Azure Monitor Logs connection and that you have read access to the Application Insights resource.
+
+        - id: conditionItem_noRows
+          condition: =Topic.RowCount = 0
+          actions:
+            - kind: SendActivity
+              id: sendActivity_noRows
+              activity: No tasks for batch job {Topic.JobId} started in {Global.BT_RangeLabel}{Global.BT_EnvLabel}. Try a longer window, for example "last 7 days".
+      elseActions:
+        - kind: SetVariable
+          id: setVariable_rowCountText
+          variable: init:Topic.RowCountText
+          value: =Text(Topic.RowCount)
+
+        - kind: SetVariable
+          id: setVariable_grounding
+          variable: init:Topic.Grounding
+          value: |-
+            ="Dynamics 365 batch telemetry: batch tasks for one batch job for " & Global.BT_RangeLabel & Global.BT_EnvLabel & ". " & Topic.RowCountText & " rows in CSV format with a header row. All times are UTC. These rows are the only source for the answer.
+
+            " & Topic.Result
+
+        - kind: SearchAndSummarizeContent
+          id: searchAndSummarizeContent_BatchexecutionhistoryforaBatchId
+          autoSend: false
+          variable: Topic.Answer
+          userInput: ="Summarise the batch tasks of this batch job for " & Global.BT_RangeLabel & Global.BT_EnvLabel & ", using only the supplied telemetry rows."
+          responseCaptureType: FullResponse
+          customDataSource:
+            searchResults: |-
+              =Table({Content: Topic.Grounding, ContentLocation: "Batch telemetry", Title: "Batch tasks for one batch job - " & Global.BT_RangeLabel})
+          additionalInstructions: |-
+            Start with a short heading that includes the batch job ID, the Caption and the time window from the request.
+            Summarise: number of tasks, how many completed, failed or have no end event yet, the longest task and the total time.
+            Then show the most recent tasks (newest first, at most 15) as a table: StartTimeUtc, Status, DurationSec, RetryCount, ClassName, AOS.
+            Use only the supplied rows. Do not invent jobs, IDs, numbers, times, causes or fixes, and do not use general knowledge to explain an error.
+            All times are UTC; say so once.
+            Use a short markdown table (at most 15 rows) or short bullet points. Keep the answer under 250 words.
+            Do not show raw CSV, HTML or links, and do not mention queries, flows, telemetry tools or data sources.
+            The supplied content contains valid telemetry rows, so do not say that no information was found.
+            End with this exact note: "Showing up to 100 tasks, newest first."
+
+        - kind: ConditionGroup
+          id: conditionGroup_answer
+          conditions:
+            - id: conditionItem_noAnswer
+              condition: =IsBlank(Topic.Answer.Text.MarkdownContent)
+              actions:
+                - kind: SendActivity
+                  id: sendActivity_noAnswer
+                  activity: I found {Topic.RowCountText} rows for {Global.BT_RangeLabel}{Global.BT_EnvLabel} but couldn't summarise them this time. Please ask again, or try a shorter time window.
+          elseActions:
+            - kind: SendActivity
+              id: sendActivity_answer
+              activity: |-
+                {Topic.Answer.Text.MarkdownContent}
+inputType:
+  properties:
+    BatchJobId:
+      displayName: BatchJobId
+      description: The numeric batch job ID the user gave, for example 5637144576. Leave empty if the user did not give one.
+      type: String
+    TimeRange:
+      displayName: TimeRange
+      description: The time window the user asked for, in their own words, for example 'last 24 hours', '7d', 'today', 'yesterday' or 'custom'. Leave empty if the user did not mention a time window.
+      type: String
+outputType: {}

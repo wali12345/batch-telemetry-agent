@@ -1,0 +1,132 @@
+kind: AdaptiveDialog
+inputs:
+  - kind: AutomaticTaskInput
+    propertyName: TimeRange
+    description: The time window the user asked for, in their own words, for example 'last 24 hours', '7d', 'today', 'yesterday' or 'custom'. Leave empty if the user did not mention a time window.
+    entity: StringPrebuiltEntity
+    shouldPromptUser: false
+modelDescription: |-
+  Free batch threads and queued batch tasks per AOS, from BatchThreadInfo telemetry: latest values and the lowest free threads in the window.
+  Use for thread availability, free batch threads, batch queue size or "are threads available".
+  how many batch threads are available
+  are batch threads free right now
+  batch queue size per AOS
+beginDialog:
+  kind: OnRecognizedIntent
+  id: main
+  intent: {}
+  actions:
+    - kind: SetVariable
+      id: setVariable_timeRangeRequest
+      variable: Global.BT_TimeRangeRequest
+      value: =Topic.TimeRange
+
+    - kind: BeginDialog
+      id: beginDialog_setTimeRange
+      dialog: cr803_batchTelemetryAgent.topic.SetTimeRange
+
+    - kind: SetVariable
+      id: setVariable_query
+      variable: init:Topic.Query
+      value: |-
+        ="customEvents
+        " & Global.BT_TimeFilter & " " & Global.BT_EnvFilter & "
+        | where name == ""BatchThreadInfo""
+        | extend i = parse_json(tostring(customDimensions.InfoMessage)), AOS = tostring(split(cloud_RoleInstance, ""-"")[0])
+        | extend Available  = toreal(i.MaxThreadCount) - toreal(i.CurrentBatchTasks) - toreal(i.ReservedNumberOfThreads),
+                 Queue      = toreal(i.TaskQueueCount),
+                 MaxThreads = toreal(i.MaxThreadCount)
+        | summarize arg_max(timestamp, Available, Queue, MaxThreads),
+                    MinAvailable = min(Available), AvgAvailable = round(avg(Available), 1), MaxQueue = max(Queue)
+                    by AOS
+        | project AOS, LatestReportUtc = timestamp, AvailableNow = Available, MaxThreads, QueueNow = Queue, MinAvailable, AvgAvailable, MaxQueue
+        | order by AOS asc"
+
+    - kind: InvokeFlowAction
+      id: invokeFlowAction_runQuery
+      input:
+        binding:
+          text: =Topic.Query
+      output:
+        binding:
+          error: Topic.QueryError
+          result: Topic.Result
+          rowcount: Topic.RowCount
+      flowId: e34e39c7-0a83-f011-b4cc-000d3a1306f9
+
+    - kind: ConditionGroup
+      id: conditionGroup_queryOutcome
+      conditions:
+        - id: conditionItem_queryFailed
+          condition: =!IsBlank(Topic.QueryError)
+          actions:
+            - kind: SendActivity
+              id: sendActivity_queryFailed
+              activity: |-
+                I couldn't read the batch telemetry. The query returned this error:
+                <br /><br />
+                {Topic.QueryError}
+                <br /><br />
+                If this keeps happening, ask your admin to check the agent's Azure Monitor Logs connection and that you have read access to the Application Insights resource.
+
+        - id: conditionItem_noRows
+          condition: =Topic.RowCount = 0
+          actions:
+            - kind: SendActivity
+              id: sendActivity_noRows
+              activity: No batch thread information (BatchThreadInfo) was reported in {Global.BT_RangeLabel}{Global.BT_EnvLabel}. This event may not be switched on for your environment; ask me for a telemetry health check.
+      elseActions:
+        - kind: SetVariable
+          id: setVariable_rowCountText
+          variable: init:Topic.RowCountText
+          value: =Text(Topic.RowCount)
+
+        - kind: SetVariable
+          id: setVariable_grounding
+          variable: init:Topic.Grounding
+          value: |-
+            ="Dynamics 365 batch telemetry: batch thread availability for " & Global.BT_RangeLabel & Global.BT_EnvLabel & ". " & Topic.RowCountText & " rows in CSV format with a header row. All times are UTC. These rows are the only source for the answer.
+
+            " & Topic.Result
+
+        - kind: SearchAndSummarizeContent
+          id: searchAndSummarizeContent_Threadsavailability
+          autoSend: false
+          variable: Topic.Answer
+          userInput: ="Summarise free batch threads and queued tasks per AOS for " & Global.BT_RangeLabel & Global.BT_EnvLabel & ", using only the supplied telemetry rows."
+          responseCaptureType: FullResponse
+          customDataSource:
+            searchResults: |-
+              =Table({Content: Topic.Grounding, ContentLocation: "Batch telemetry", Title: "Batch thread availability - " & Global.BT_RangeLabel})
+          additionalInstructions: |-
+            Start with a short heading that includes the time window from the request.
+            For each AOS give the latest free threads (AvailableNow), MaxThreads, the latest queue (QueueNow), the lowest free threads (MinAvailable) and the largest queue (MaxQueue) in the window, and LatestReportUtc.
+            Free threads are maximum threads minus running tasks minus reserved threads. Flag any AOS where MinAvailable is 0 or less.
+            Use only the supplied rows. Do not invent jobs, IDs, numbers, times, causes or fixes, and do not use general knowledge to explain an error.
+            All times are UTC; say so once.
+            Use a short markdown table (at most 15 rows) or short bullet points. Keep the answer under 250 words.
+            Do not show raw CSV, HTML or links, and do not mention queries, flows, telemetry tools or data sources.
+            The supplied content contains valid telemetry rows, so do not say that no information was found.
+            End with this exact note: "Latest values come from the most recent thread report for each AOS."
+
+        - kind: ConditionGroup
+          id: conditionGroup_answer
+          conditions:
+            - id: conditionItem_noAnswer
+              condition: =IsBlank(Topic.Answer.Text.MarkdownContent)
+              actions:
+                - kind: SendActivity
+                  id: sendActivity_noAnswer
+                  activity: I found {Topic.RowCountText} rows for {Global.BT_RangeLabel}{Global.BT_EnvLabel} but couldn't summarise them this time. Please ask again, or try a shorter time window.
+          elseActions:
+            - kind: SendActivity
+              id: sendActivity_answer
+              activity: |-
+                {Topic.Answer.Text.MarkdownContent}
+inputType:
+  properties:
+    TimeRange:
+      displayName: TimeRange
+      description: The time window the user asked for, in their own words, for example 'last 24 hours', '7d', 'today', 'yesterday' or 'custom'. Leave empty if the user did not mention a time window.
+      type: String
+outputType: {}

@@ -1,0 +1,258 @@
+{
+  "properties": {
+    "connectionReferences": {
+      "shared_azuremonitorlogs": {
+        "api": {
+          "name": "shared_azuremonitorlogs"
+        },
+        "connection": {
+          "connectionReferenceLogicalName": "new_sharedazuremonitorlogs_batchtelemetry"
+        },
+        "runtimeSource": "invoker"
+      }
+    },
+    "definition": {
+      "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+      "contentVersion": "1.0.0.0",
+      "parameters": {
+        "$authentication": {
+          "defaultValue": {},
+          "type": "SecureObject"
+        },
+        "$connections": {
+          "defaultValue": {},
+          "type": "Object"
+        },
+        "Batch telemetry - Azure subscription ID (new_BatchTelemetrySubscriptionId)": {
+          "defaultValue": "",
+          "type": "String",
+          "metadata": {
+            "schemaName": "new_BatchTelemetrySubscriptionId",
+            "description": "ID (GUID) of the Azure subscription that contains the Application Insights resource receiving Dynamics 365 finance and operations telemetry."
+          }
+        },
+        "Batch telemetry - Resource group (new_BatchTelemetryResourceGroup)": {
+          "defaultValue": "",
+          "type": "String",
+          "metadata": {
+            "schemaName": "new_BatchTelemetryResourceGroup",
+            "description": "Name of the resource group that contains the Application Insights resource."
+          }
+        },
+        "Batch telemetry - Application Insights name (new_BatchTelemetryAppInsightsName)": {
+          "defaultValue": "",
+          "type": "String",
+          "metadata": {
+            "schemaName": "new_BatchTelemetryAppInsightsName",
+            "description": "Name of the Application Insights resource that receives Dynamics 365 finance and operations telemetry."
+          }
+        }
+      },
+      "triggers": {
+        "manual": {
+          "type": "Request",
+          "kind": "Skills",
+          "inputs": {
+            "schema": {
+              "type": "object",
+              "properties": {
+                "text": {
+                  "description": "KQL query built by a Batch Telemetry Agent topic",
+                  "title": "query",
+                  "type": "string",
+                  "x-ms-content-hint": "TEXT",
+                  "x-ms-dynamically-added": true
+                }
+              },
+              "required": [
+                "text"
+              ]
+            }
+          }
+        }
+      },
+      "actions": {
+        "Initialize_varResult": {
+          "type": "InitializeVariable",
+          "inputs": {
+            "variables": [
+              {
+                "name": "varResult",
+                "type": "string",
+                "value": ""
+              }
+            ]
+          },
+          "runAfter": {}
+        },
+        "Initialize_varRowCount": {
+          "type": "InitializeVariable",
+          "inputs": {
+            "variables": [
+              {
+                "name": "varRowCount",
+                "type": "integer",
+                "value": 0
+              }
+            ]
+          },
+          "runAfter": {
+            "Initialize_varResult": [
+              "Succeeded"
+            ]
+          }
+        },
+        "Initialize_varError": {
+          "type": "InitializeVariable",
+          "inputs": {
+            "variables": [
+              {
+                "name": "varError",
+                "type": "string",
+                "value": ""
+              }
+            ]
+          },
+          "runAfter": {
+            "Initialize_varRowCount": [
+              "Succeeded"
+            ]
+          }
+        },
+        "Run_query_and_list_results": {
+          "type": "OpenApiConnection",
+          "inputs": {
+            "parameters": {
+              "subscriptions": "@parameters('Batch telemetry - Azure subscription ID (new_BatchTelemetrySubscriptionId)')",
+              "resourcegroups": "@parameters('Batch telemetry - Resource group (new_BatchTelemetryResourceGroup)')",
+              "resourcetype": "Application Insights",
+              "resourcename": "@parameters('Batch telemetry - Application Insights name (new_BatchTelemetryAppInsightsName)')",
+              "query": "@triggerBody()?['text']",
+              "timerange": "current"
+            },
+            "host": {
+              "apiId": "/providers/Microsoft.PowerApps/apis/shared_azuremonitorlogs",
+              "operationId": "QueryData",
+              "connectionName": "shared_azuremonitorlogs"
+            }
+          },
+          "runAfter": {
+            "Initialize_varError": [
+              "Succeeded"
+            ]
+          }
+        },
+        "Check_query_result": {
+          "type": "If",
+          "expression": {
+            "and": [
+              {
+                "equals": [
+                  "@actions('Run_query_and_list_results')?['status']",
+                  "Succeeded"
+                ]
+              }
+            ]
+          },
+          "actions": {
+            "Create_CSV_table": {
+              "type": "Table",
+              "inputs": {
+                "from": "@coalesce(outputs('Run_query_and_list_results')?['body']?['value'], json('[]'))",
+                "format": "CSV"
+              },
+              "runAfter": {}
+            },
+            "Set_varRowCount": {
+              "type": "SetVariable",
+              "inputs": {
+                "name": "varRowCount",
+                "value": "@length(coalesce(outputs('Run_query_and_list_results')?['body']?['value'], json('[]')))"
+              },
+              "runAfter": {
+                "Create_CSV_table": [
+                  "Succeeded"
+                ]
+              }
+            },
+            "Set_varResult": {
+              "type": "SetVariable",
+              "inputs": {
+                "name": "varResult",
+                "value": "@take(body('Create_CSV_table'), 20000)"
+              },
+              "runAfter": {
+                "Set_varRowCount": [
+                  "Succeeded"
+                ]
+              }
+            }
+          },
+          "else": {
+            "actions": {
+              "Set_varError": {
+                "type": "SetVariable",
+                "inputs": {
+                  "name": "varError",
+                  "value": "@take(string(coalesce(outputs('Run_query_and_list_results')?['body']?['error']?['message'], outputs('Run_query_and_list_results')?['body'], 'The query failed or timed out.')), 1500)"
+                },
+                "runAfter": {}
+              }
+            }
+          },
+          "runAfter": {
+            "Run_query_and_list_results": [
+              "Succeeded",
+              "Failed",
+              "TimedOut"
+            ]
+          }
+        },
+        "Respond_to_the_agent": {
+          "type": "Response",
+          "kind": "Skills",
+          "inputs": {
+            "schema": {
+              "type": "object",
+              "properties": {
+                "result": {
+                  "title": "result",
+                  "description": "Query rows as CSV (first 20,000 characters)",
+                  "type": "string",
+                  "x-ms-dynamically-added": true
+                },
+                "rowcount": {
+                  "title": "rowcount",
+                  "description": "Number of rows returned",
+                  "type": "number",
+                  "x-ms-dynamically-added": true
+                },
+                "error": {
+                  "title": "error",
+                  "description": "Error message, empty when the query succeeded",
+                  "type": "string",
+                  "x-ms-dynamically-added": true
+                }
+              },
+              "additionalProperties": {}
+            },
+            "statusCode": 200,
+            "body": {
+              "result": "@variables('varResult')",
+              "rowcount": "@variables('varRowCount')",
+              "error": "@variables('varError')"
+            }
+          },
+          "runAfter": {
+            "Check_query_result": [
+              "Succeeded"
+            ]
+          }
+        }
+      },
+      "outputs": {}
+    },
+    "templateName": null
+  },
+  "schemaVersion": "1.0.0.0"
+}

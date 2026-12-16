@@ -1,0 +1,13 @@
+<environmentvariabledefinition schemaname="new_BatchTelemetryEnvironmentId">
+  <description default="Optional. Dynamics 365 environment ID to include in the scheduled digest email. Leave empty to include every environment that sends telemetry to the Application Insights resource.">
+    <label description="Optional. Dynamics 365 environment ID to include in the scheduled digest email. Leave empty to include every environment that sends telemetry to the Application Insights resource." languagecode="1033" />
+  </description>
+  <displayname default="Batch telemetry - Digest environment ID">
+    <label description="Batch telemetry - Digest environment ID" languagecode="1033" />
+  </displayname>
+  <introducedversion>2.0.0.0</introducedversion>
+  <iscustomizable>1</iscustomizable>
+  <isrequired>0</isrequired>
+  <secretstore>0</secretstore>
+  <type>100000000</type>
+</environmentvariabledefinition>

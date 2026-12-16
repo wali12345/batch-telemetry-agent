@@ -1,0 +1,147 @@
+<ImportExportXml xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" OrganizationVersion="9.2.25111.158" OrganizationSchemaType="Full" CRMServerServiceabilityVersion="9.2.25112.00160">
+  <Entities></Entities>
+  <Roles></Roles>
+  <Workflows>
+    <Workflow WorkflowId="{e34e39c7-0a83-f011-b4cc-000d3a1306f9}" Name="Batch telemetry - Run query" Description="Runs a read-only KQL query built by a Batch Telemetry Agent topic against the Application Insights resource named in the environment variables (Azure Monitor Logs connector, user's own credentials) and returns the rows as CSV, the row count and any error message.">
+      <JsonFileName>/Workflows/RunBatchTelemetryQuery-E34E39C7-0A83-F011-B4CC-000D3A1306F9.json</JsonFileName>
+      <Type>1</Type>
+      <Subprocess>0</Subprocess>
+      <Category>5</Category>
+      <Mode>0</Mode>
+      <Scope>4</Scope>
+      <OnDemand>0</OnDemand>
+      <TriggerOnCreate>0</TriggerOnCreate>
+      <TriggerOnDelete>0</TriggerOnDelete>
+      <AsyncAutodelete>0</AsyncAutodelete>
+      <SyncWorkflowLogOnFailure>0</SyncWorkflowLogOnFailure>
+      <StateCode>1</StateCode>
+      <StatusCode>2</StatusCode>
+      <RunAs>1</RunAs>
+      <IsTransacted>1</IsTransacted>
+      <IntroducedVersion>1.0</IntroducedVersion>
+      <IsCustomizable>1</IsCustomizable>
+      <IsCustomProcessingStepAllowedForOtherPublishers>1</IsCustomProcessingStepAllowedForOtherPublishers>
+      <ModernFlowType>1</ModernFlowType>
+      <PrimaryEntity>none</PrimaryEntity>
+      <LocalizedNames>
+        <LocalizedName languagecode="1033" description="Batch telemetry - Run query" />
+      </LocalizedNames>
+      <Descriptions>
+        <Description languagecode="1033" description="Runs a read-only KQL query built by a Batch Telemetry Agent topic against the Application Insights resource named in the environment variables (Azure Monitor Logs connector, user's own credentials) and returns the rows as CSV, the row count and any error message." />
+      </Descriptions>
+    </Workflow>
+    <Workflow WorkflowId="{5699360c-309a-f011-bbd3-7c1e525be9f7}" Name="Batch telemetry - Performance digest (every 4 hours)" Description="Every 4 hours, summarises the previous 4 hours of batch telemetry with an AI Builder prompt and emails it, with the data as a CSV attachment, to the addresses in the Batch digest recipients environment variable. Ships turned off; turn it on after setting the recipients.">
+      <JsonFileName>/Workflows/BatchPerformanceDigest-5699360C-309A-F011-BBD3-7C1E525BE9F7.json</JsonFileName>
+      <Type>1</Type>
+      <Subprocess>0</Subprocess>
+      <Category>5</Category>
+      <Mode>0</Mode>
+      <Scope>4</Scope>
+      <OnDemand>0</OnDemand>
+      <TriggerOnCreate>0</TriggerOnCreate>
+      <TriggerOnDelete>0</TriggerOnDelete>
+      <AsyncAutodelete>0</AsyncAutodelete>
+      <SyncWorkflowLogOnFailure>0</SyncWorkflowLogOnFailure>
+      <StateCode>0</StateCode>
+      <StatusCode>1</StatusCode>
+      <RunAs>1</RunAs>
+      <IsTransacted>1</IsTransacted>
+      <IntroducedVersion>1.0</IntroducedVersion>
+      <IsCustomizable>1</IsCustomizable>
+      <IsCustomProcessingStepAllowedForOtherPublishers>1</IsCustomProcessingStepAllowedForOtherPublishers>
+      <ModernFlowType>1</ModernFlowType>
+      <PrimaryEntity>none</PrimaryEntity>
+      <LocalizedNames>
+        <LocalizedName languagecode="1033" description="Batch telemetry - Performance digest (every 4 hours)" />
+      </LocalizedNames>
+      <Descriptions>
+        <Description languagecode="1033" description="Every 4 hours, summarises the previous 4 hours of batch telemetry with an AI Builder prompt and emails it, with the data as a CSV attachment, to the addresses in the Batch digest recipients environment variable. Ships turned off; turn it on after setting the recipients." />
+      </Descriptions>
+    </Workflow>
+  </Workflows>
+  <FieldSecurityProfiles></FieldSecurityProfiles>
+  <Templates />
+  <EntityMaps />
+  <EntityRelationships />
+  <OrganizationSettings />
+  <optionsets />
+  <CustomControls />
+  <EntityDataProviders />
+  <AIModels>
+    <AIModel>
+      <msdyn_aimodelid>{d870c957-a4a7-49e4-a287-6d20b0ff4b15}</msdyn_aimodelid>
+      <msdyn_name>Batch performance digest prompt</msdyn_name>
+      <msdyn_templateid>{edfdb190-3791-45d8-9a6c-8f90a37c278a}</msdyn_templateid>
+      <statecode>1</statecode>
+      <statuscode>1</statuscode>
+      <IsCustomizable>1</IsCustomizable>
+      <msdyn_activerunconfigurationid>{6f510103-54f9-4295-aad8-743bdb30a7ee}</msdyn_activerunconfigurationid>
+      <AIConfigurations>
+        <AIConfiguration>
+          <msdyn_aiconfigurationid>{6f510103-54f9-4295-aad8-743bdb30a7ee}</msdyn_aiconfigurationid>
+          <msdyn_customconfiguration>{"version":"GptDynamicPrompt-2","prompt":[{"type":"literal","text":"You write a short operational email about Dynamics 365 finance and operations batch jobs for an IT support team.\n\nThe input is a CSV export of batch telemetry for the last 4 hours, one row per batch job. Columns:\n- BatchJobId, Caption: the batch job and its description.\n- Tasks, Completed, Failed, NoEndYet: batch tasks that started in the window and how they ended. NoEndYet means the task had no finished or failed event yet (still running, or the event is missing).\n- Retries: total retries reported by the tasks.\n- FirstStartUtc, LastEndUtc: first task start and last task end (UTC).\n- AvgTaskSec, MaxTaskSec: average and longest task duration in seconds.\n- TotalTaskMin: total task time in minutes. JobSpanMin: minutes from first start to last end.\n\nRules:\n- Use only the data in the CSV. Do not invent jobs, numbers, causes or times. If something cannot be told from the data, say so.\n- All times are UTC. Show durations over 120 seconds in minutes.\n- Output an HTML fragment only, using only these tags: h3, p, ul, li, b, table, tr, th, td. No markdown, no code fences, no CSS, no scripts and no links.\n- Keep it under 400 words.\n\nWrite these sections in this order:\n&lt;h3&gt;Summary&lt;/h3&gt; Two or three sentences: number of jobs and tasks, number of failed tasks, and the busiest period.\n&lt;h3&gt;Failures and retries&lt;/h3&gt; A table of the jobs with Failed or Retries above 0 (BatchJobId, Caption, Failed, Retries). If there are none, write \"No failed or retried tasks.\"\n&lt;h3&gt;Longest running&lt;/h3&gt; A table of the 5 jobs with the highest TotalTaskMin (BatchJobId, Caption, Tasks, TotalTaskMin, MaxTaskSec).\n&lt;h3&gt;Overlaps&lt;/h3&gt; A short list of jobs whose FirstStartUtc to LastEndUtc window overlaps one of the longest-running jobs. If there are none, say so.\n&lt;h3&gt;Suggestions&lt;/h3&gt; At most 3 bullet points that start with \"Consider\", based only on the sections above, for example moving a job to a quieter period. Say that they are suggestions to check, not findings.\n\nCSV:\n"},{"type":"inputVariable","id":"Execution_20History"},{"type":"literal","text":"\n"}],"definitions":{"inputs":[{"id":"Execution_20History","text":"Execution History","type":"text","quickTestValue":"BatchJobId,Caption,Tasks,Completed,Failed,NoEndYet,Retries,FirstStartUtc,LastEndUtc,AvgTaskSec,MaxTaskSec,TotalTaskMin,JobSpanMin\n5637144576,Sales order invoicing,24,23,1,0,1,2026-12-01T08:00:04Z,2026-12-01T08:41:10Z,96.2,410.5,38.5,41.1\n5637144601,Inventory recalculation,6,6,0,0,0,2026-12-01T08:15:00Z,2026-12-01T09:02:47Z,455.0,1210.4,45.5,47.8\n5637144622,Export to data lake,40,40,0,0,0,2026-12-01T09:00:02Z,2026-12-01T09:20:15Z,28.7,61.0,19.1,20.2\n5637144650,Bank statement import,3,2,0,1,0,2026-12-01T11:45:00Z,2026-12-01T11:47:31Z,75.5,151.0,2.5,2.5"}],"formulas":[],"data":[],"output":{"formats":["text"]}},"modelParameters":{"modelType":"gpt-41-mini","gptParameters":{"temperature":0}},"settings":{"recordRetrievalLimit":30,"shouldPreserveRecordLinks":null,"runtime":null},"code":"","signature":""}</msdyn_customconfiguration>
+          <msdyn_majoriterationnumber>7</msdyn_majoriterationnumber>
+          <msdyn_minoriterationnumber>0</msdyn_minoriterationnumber>
+          <msdyn_name>d870c957-a4a7-49e4-a287-6d20b0ff4b15_11/17/2025 4:12:27 PM</msdyn_name>
+          <msdyn_modelrundataspecification>H4sIAAAAAAAACpWQsQrCMBCGX6XcnEFFHLJVbdFFoRVXie2pgZqE5AIt4rvbqlUxLq75v//L3V0gN1ik2p4FbdE6qRXwIYOlMp4yrSlRJKkBfoG5dKYSzUqcETgAg5jIyr0ndF2c1Fh4avu70WAhHWn7o/WCoh5hsDbdg6iAH0TlkMGmMR2bt3Z1hCsDUZbywcy0IqwpFMcB8ikm69/eqXA4Gff2a+tfe/p3299TbB4fBwscpJLulKFw3Xm/W+k9jZ5xUG9HvAGuny3PpgEAAA==</msdyn_modelrundataspecification>
+          <msdyn_type>190690001</msdyn_type>
+          <msdyn_aimodelid>{d870c957-a4a7-49e4-a287-6d20b0ff4b15}</msdyn_aimodelid>
+          <msdyn_trainedmodelaiconfigurationpareid>{b1438d27-2f9a-f011-bbd3-7c1e525be9f7}</msdyn_trainedmodelaiconfigurationpareid>
+          <statecode>2</statecode>
+          <statuscode>7</statuscode>
+          <IsCustomizable>1</IsCustomizable>
+          <msdyn_templateversion>1</msdyn_templateversion>
+        </AIConfiguration>
+        <AIConfiguration>
+          <msdyn_aiconfigurationid>{b1438d27-2f9a-f011-bbd3-7c1e525be9f7}</msdyn_aiconfigurationid>
+          <msdyn_majoriterationnumber>1</msdyn_majoriterationnumber>
+          <msdyn_minoriterationnumber>0</msdyn_minoriterationnumber>
+          <msdyn_modeldata>f4782224-4864-454d-9df7-3c7c20418d84</msdyn_modeldata>
+          <msdyn_name>Sample Prompt_9/25/2025 4:46:22 PM</msdyn_name>
+          <msdyn_modelrundataspecification>
+        {
+          "schemaVersion": 2,
+          "input": {},
+          "output": {}
+        }
+      </msdyn_modelrundataspecification>
+          <msdyn_type>190690000</msdyn_type>
+          <msdyn_aimodelid>{d870c957-a4a7-49e4-a287-6d20b0ff4b15}</msdyn_aimodelid>
+          <statecode>2</statecode>
+          <statuscode>6</statuscode>
+          <IsCustomizable>1</IsCustomizable>
+          <msdyn_templateversion>1</msdyn_templateversion>
+        </AIConfiguration>
+      </AIConfigurations>
+    </AIModel>
+  </AIModels>
+  <connectionreferences>
+    <connectionreference connectionreferencelogicalname="new_sharedcommondataserviceforapps_7b1bc">
+      <connectionreferencedisplayname>Batch Telemetry Agent - Dataverse (AI Builder prompt)</connectionreferencedisplayname>
+      <connectorid>/providers/Microsoft.PowerApps/apis/shared_commondataserviceforapps</connectorid>
+      <iscustomizable>1</iscustomizable>
+      <promptingbehavior>0</promptingbehavior>
+      <statecode>0</statecode>
+      <statuscode>1</statuscode>
+    </connectionreference>
+    <connectionreference connectionreferencelogicalname="new_sharedoffice365_68487">
+      <connectionreferencedisplayname>Batch Telemetry Agent - Office 365 Outlook (digest email)</connectionreferencedisplayname>
+      <connectorid>/providers/Microsoft.PowerApps/apis/shared_office365</connectorid>
+      <iscustomizable>1</iscustomizable>
+      <promptingbehavior>0</promptingbehavior>
+      <statecode>0</statecode>
+      <statuscode>1</statuscode>
+    </connectionreference>
+    <connectionreference connectionreferencelogicalname="new_sharedazuremonitorlogs_batchtelemetry">
+      <connectionreferencedisplayname>Batch Telemetry Agent - Azure Monitor Logs</connectionreferencedisplayname>
+      <connectorid>/providers/Microsoft.PowerApps/apis/shared_azuremonitorlogs</connectorid>
+      <iscustomizable>1</iscustomizable>
+      <promptingbehavior>0</promptingbehavior>
+      <statecode>0</statecode>
+      <statuscode>1</statuscode>
+    </connectionreference>
+  </connectionreferences>
+  <Languages>
+    <Language>1033</Language>
+  </Languages>
+</ImportExportXml>

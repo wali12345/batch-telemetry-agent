@@ -1,0 +1,13 @@
+<environmentvariabledefinition schemaname="new_BatchTelemetryResourceGroup">
+  <description default="Name of the resource group that contains the Application Insights resource.">
+    <label description="Name of the resource group that contains the Application Insights resource." languagecode="1033" />
+  </description>
+  <displayname default="Batch telemetry - Resource group">
+    <label description="Batch telemetry - Resource group" languagecode="1033" />
+  </displayname>
+  <introducedversion>2.0.0.0</introducedversion>
+  <iscustomizable>1</iscustomizable>
+  <isrequired>1</isrequired>
+  <secretstore>0</secretstore>
+  <type>100000000</type>
+</environmentvariabledefinition>

@@ -1,0 +1,11 @@
+<botcomponent schemaname="cr803_batchTelemetryAgent.gpt.default">
+  <componenttype>15</componenttype>
+  <description>Answers questions about Dynamics 365 finance and operations batch jobs from Application Insights batch telemetry: errors, failed tasks, run times, throttling, thread availability, AOS load and expected durations.</description>
+  <iscustomizable>0</iscustomizable>
+  <name>Batch Telemetry Agent</name>
+  <parentbotid>
+    <schemaname>cr803_batchTelemetryAgent</schemaname>
+  </parentbotid>
+  <statecode>0</statecode>
+  <statuscode>1</statuscode>
+</botcomponent>

@@ -1,0 +1,13 @@
+<environmentvariabledefinition schemaname="new_EmaillistforBatchanalysis">
+  <description default="Semicolon-separated email addresses that receive the scheduled batch performance digest. Leave empty and the digest sends nothing.">
+    <label description="Semicolon-separated email addresses that receive the scheduled batch performance digest. Leave empty and the digest sends nothing." languagecode="1033" />
+  </description>
+  <displayname default="Batch digest recipients">
+    <label description="Batch digest recipients" languagecode="1033" />
+  </displayname>
+  <introducedversion>1.0.0.2</introducedversion>
+  <iscustomizable>1</iscustomizable>
+  <isrequired>0</isrequired>
+  <secretstore>0</secretstore>
+  <type>100000000</type>
+</environmentvariabledefinition>

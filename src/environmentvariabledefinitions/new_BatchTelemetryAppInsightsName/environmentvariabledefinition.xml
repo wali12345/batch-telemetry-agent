@@ -1,0 +1,13 @@
+<environmentvariabledefinition schemaname="new_BatchTelemetryAppInsightsName">
+  <description default="Name of the Application Insights resource that receives Dynamics 365 finance and operations telemetry.">
+    <label description="Name of the Application Insights resource that receives Dynamics 365 finance and operations telemetry." languagecode="1033" />
+  </description>
+  <displayname default="Batch telemetry - Application Insights name">
+    <label description="Batch telemetry - Application Insights name" languagecode="1033" />
+  </displayname>
+  <introducedversion>2.0.0.0</introducedversion>
+  <iscustomizable>1</iscustomizable>
+  <isrequired>1</isrequired>
+  <secretstore>0</secretstore>
+  <type>100000000</type>
+</environmentvariabledefinition>

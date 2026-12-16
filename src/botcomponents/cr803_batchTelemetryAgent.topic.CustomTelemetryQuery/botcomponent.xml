@@ -1,0 +1,10 @@
+<botcomponent schemaname="cr803_batchTelemetryAgent.topic.CustomTelemetryQuery">
+  <componenttype>9</componenttype>
+  <iscustomizable>0</iscustomizable>
+  <name>Run a custom telemetry query</name>
+  <parentbotid>
+    <schemaname>cr803_batchTelemetryAgent</schemaname>
+  </parentbotid>
+  <statecode>1</statecode>
+  <statuscode>2</statuscode>
+</botcomponent>

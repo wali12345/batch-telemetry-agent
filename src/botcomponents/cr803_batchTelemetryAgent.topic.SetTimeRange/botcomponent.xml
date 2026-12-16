@@ -1,0 +1,10 @@
+<botcomponent schemaname="cr803_batchTelemetryAgent.topic.SetTimeRange">
+  <componenttype>9</componenttype>
+  <iscustomizable>0</iscustomizable>
+  <name>Set time range (helper)</name>
+  <parentbotid>
+    <schemaname>cr803_batchTelemetryAgent</schemaname>
+  </parentbotid>
+  <statecode>0</statecode>
+  <statuscode>1</statuscode>
+</botcomponent>

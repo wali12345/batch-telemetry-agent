@@ -1,0 +1,109 @@
+kind: AdaptiveDialog
+modelDescription: |-
+  Checks whether Dynamics 365 batch telemetry is arriving: count and last-seen time of each batch event, and which environment IDs are sending data, over the last 24 hours.
+  Use when the user asks whether telemetry is working, why there is no data, or which environment IDs are available.
+  is batch telemetry arriving
+  telemetry health check
+  why don't I see any batch data
+  which environment IDs send telemetry
+beginDialog:
+  kind: OnRecognizedIntent
+  id: main
+  intent: {}
+  actions:
+    - kind: SetVariable
+      id: setVariable_query
+      variable: init:Topic.Query
+      value: |-
+        ="let ev = customEvents
+        | where timestamp > ago(24h)
+        | where name startswith ""Batch"";
+        union
+            (ev | summarize Events = count(), LastSeenUtc = max(timestamp) by Item = name | extend Section = ""Event name""),
+            (ev | summarize Events = count(), LastSeenUtc = max(timestamp) by Item = tostring(customDimensions.environmentId) | extend Section = ""Environment ID"")
+        | project Section, Item, Events, LastSeenUtc
+        | order by Section asc, Events desc
+        | take 60"
+
+    - kind: InvokeFlowAction
+      id: invokeFlowAction_runQuery
+      input:
+        binding:
+          text: =Topic.Query
+      output:
+        binding:
+          error: Topic.QueryError
+          result: Topic.Result
+          rowcount: Topic.RowCount
+      flowId: e34e39c7-0a83-f011-b4cc-000d3a1306f9
+
+    - kind: ConditionGroup
+      id: conditionGroup_queryOutcome
+      conditions:
+        - id: conditionItem_queryFailed
+          condition: =!IsBlank(Topic.QueryError)
+          actions:
+            - kind: SendActivity
+              id: sendActivity_queryFailed
+              activity: |-
+                I couldn't read the batch telemetry. The query returned this error:
+                <br /><br />
+                {Topic.QueryError}
+                <br /><br />
+                If this keeps happening, ask your admin to check the agent's Azure Monitor Logs connection and that you have read access to the Application Insights resource.
+
+        - id: conditionItem_noRows
+          condition: =Topic.RowCount = 0
+          actions:
+            - kind: SendActivity
+              id: sendActivity_noRows
+              activity: No batch telemetry arrived in the last 24 hours. Check that Application Insights telemetry is switched on in Dynamics 365 (Monitoring and telemetry parameters), that it points at this Application Insights resource, and that batch telemetry is enabled for the environment.
+      elseActions:
+        - kind: SetVariable
+          id: setVariable_rowCountText
+          variable: init:Topic.RowCountText
+          value: =Text(Topic.RowCount)
+
+        - kind: SetVariable
+          id: setVariable_grounding
+          variable: init:Topic.Grounding
+          value: |-
+            ="Dynamics 365 batch telemetry health check for the last 24 hours, all environments. " & Topic.RowCountText & " rows in CSV format with a header row. All times are UTC. These rows are the only source for the answer.
+
+            " & Topic.Result
+
+        - kind: SearchAndSummarizeContent
+          id: searchAndSummarizeContent_health
+          autoSend: false
+          variable: Topic.Answer
+          userInput: ="Summarise which batch telemetry events and environments reported data in the last 24 hours, using only the supplied telemetry rows."
+          responseCaptureType: FullResponse
+          customDataSource:
+            searchResults: |-
+              =Table({Content: Topic.Grounding, ContentLocation: "Batch telemetry", Title: "Batch telemetry health check"})
+          additionalInstructions: |-
+            Rows with Section "Event name" give the number of events and the last time each batch event arrived. Rows with Section "Environment ID" show which Dynamics 365 environments sent batch telemetry.
+            Start with a short heading "Batch telemetry health check (last 24 hours)".
+            For each of BatchTaskStart, BatchTaskFinished, BatchTaskFailure, BatchThrottled and BatchThreadInfo, say whether it arrived, how many and when it was last seen. If BatchTaskFailure or BatchThrottled are missing, say that this may simply mean nothing failed or was throttled. If BatchThreadInfo is missing, say it may not be switched on for this environment.
+            List the environment IDs with their event counts, and say the user can filter on one with "use environment <ID>".
+            Use only the supplied rows. Do not invent jobs, IDs, numbers, times, causes or fixes, and do not use general knowledge to explain an error.
+            All times are UTC; say so once.
+            Use a short markdown table (at most 15 rows) or short bullet points. Keep the answer under 250 words.
+            Do not show raw CSV, HTML or links, and do not mention queries, flows, telemetry tools or data sources.
+            The supplied content contains valid telemetry rows, so do not say that no information was found.
+            End with this exact note: "Covers the last 24 hours, all environments."
+
+        - kind: ConditionGroup
+          id: conditionGroup_answer
+          conditions:
+            - id: conditionItem_noAnswer
+              condition: =IsBlank(Topic.Answer.Text.MarkdownContent)
+              actions:
+                - kind: SendActivity
+                  id: sendActivity_noAnswer
+                  activity: Batch telemetry is arriving ({Topic.RowCountText} event types and environments in the last 24 hours), but I couldn't summarise the details this time. Please ask again.
+          elseActions:
+            - kind: SendActivity
+              id: sendActivity_answer
+              activity: |-
+                {Topic.Answer.Text.MarkdownContent}
