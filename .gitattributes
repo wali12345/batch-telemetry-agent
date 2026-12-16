@@ -1,0 +1,8 @@
+# Keep the solution exactly as Power Platform exports it (CRLF line endings, BOM in [Content_Types].xml).
+src/** -text
+*.zip binary
+*.md text eol=lf
+*.py text eol=lf
+*.js text eol=lf
+*.kql text eol=lf
+*.yml text eol=lf
